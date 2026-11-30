@@ -842,7 +842,7 @@ function downloadSelected(){
 const WHATS_NEW=[
   {id:'2026-11-30-removed-dropoff',date:'30 November 2026',title:'Removed drop-offs can no longer take a count',points:[
     'Two Chubb drop-offs (DROP-2026-0445 and DROP-2026-0547) were removed as empty, then had a crate counted onto them a few minutes later. Those crates were billed nowhere and left out of the Defra export.',
-    'Both are back on the Chubb monthly roll-up, so their 66 units go on the November season WTN. The removal is kept on the order for the audit trail.',
+    'Both are back on the Chubb monthly roll-up, so their 66 units go on the next Chubb season WTN. DROP-2026-0445 was counted on 29 October, so that pack starts on 29 October and overlaps the October pack (WTN-2026-0793) by a day. That is expected. The removal is kept on the order for the audit trail.',
     'From now on a removed drop-off is frozen: the tablet refuses a count on it and tells the counter to start a new drop-off, and it cannot be merged, moved or marked.']},
   {id:'2026-11-20-wet-chem',date:'20 November 2026',title:'Wet Chem has its own lines',points:[
     'Wet Chem 2L, 3L and 6L are counted on their own lines and bill as SC-WCH-002, -003 and -006. Before this they were typed under Other.']},

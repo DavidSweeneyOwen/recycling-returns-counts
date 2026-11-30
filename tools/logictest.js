@@ -396,9 +396,34 @@ async function e2e() {
     st = (await req(port4, 'GET', '/api/state')).json;
     const em = st.orders.find(x => x.id === empty.id);
     t('removed drop-off kept with its audit trail', em && em.rollVoidAt && em.rollVoidBy === 'T' && P.stageOf(em, undefined, st.customers) === 'removed' && em.rollMember === 'removed');
+    t('removed drop-off: a count on it is refused and nothing is saved', !!(await req(port4, 'POST', '/api/count', { orderId: empty.id, by: 'T', lines: [{ p: 'Water 6L', q: 2 }], crates: 1, photoId: 'x.jpg' })).json.error
+      && !((await req(port4, 'GET', '/api/state')).json.orders.find(x => x.id === empty.id).counts || []).length);
+    t('removed drop-off: mark and merge are refused (409)', (await req(port4, 'POST', '/api/mark', { orderId: empty.id, field: 'wtnSent' })).status === 409
+      && (await req(port4, 'POST', '/api/merge-drops', { orderId: empty.id })).status === 409);
     t('finished drop-off left the roll-up on pack 2, closed at 3 crates', me().rollupId === p2.rollup.id && me().status === 'done' && me().crates === 3 && me().wtnSentAt);
     t('revert allowed once nothing part-billed is open', (await req(port4, 'POST', '/api/customer-billing', { code: 'CNI0222', billing: 'per-order', by: 'T' }, K)).json.ok);
   } finally { s4.child.kill(); fs.rmSync(s4.dir, { recursive: true, force: true }); }
+
+  /* ---- 30/11/2026: a removed drop-off that had crates counted onto it goes back on its roll-up ---- */
+  {
+    const portR = port + 10;
+    const cwR = (q, packId) => Object.assign({ crateFrom: 1, crateTo: 1, by: 'T', when: '02/11/2026, 11:37', lines: [{ p: 'Water 6L', q }] }, packId ? { packId } : {});
+    const chubbR = { code: 'CNI0222', name: 'Chubb Fire and Security Ltd', aliases: ['chubb'], billing: 'monthly', history: [], note: '' };
+    const gone = { rollVoidAt: '02/11/2026, 11:35', rollVoidBy: 'S', rollVoidWhy: 'empty drop-off removed from the monthly roll-up' };
+    const drop = (id, counts, extra) => Object.assign({ id, so: 'DROP-2026-09' + id, cust: chubbR.name, date: iso(5), by: 'T', crates: 1, counts, status: counts.length ? 'done' : 'open',
+      wtn: counts.length ? 'WTN-2026-09' + id : null, finalSo: null, source: 'dropoff', dropOff: true, custCode: 'CNI0222', custMatch: 'picked' }, gone, extra || {});
+    const sR = await boot(portR, 'kR', { seq: 20, wtnSeq: { 2026: 100 }, lastSync: null, customers: [chubbR], rollups: [], orders: [
+      drop(11, [cwR(27)]), drop(12, []), drop(13, [cwR(5, 'ext:1')]), drop(14, [cwR(4)], { invoicedAt: '03/11/2026' })] });
+    try {
+      const st = (await req(portR, 'GET', '/api/state')).json, g = id => st.orders.find(x => x.id === id);
+      t('restore: removed drop-off with counted, unbilled crates is back on the roll-up, removal kept for audit',
+        !g(11).rollVoidAt && g(11).rollVoidUndone && g(11).rollVoidUndone.rollVoidBy === 'S' && g(11).rollMember === 'CNI0222');
+      t('restore: an empty removed drop-off stays removed', !!g(12).rollVoidAt && !g(12).rollVoidUndone);
+      t('restore: a removed drop-off with billed or invoiced crates is left alone', !!g(13).rollVoidAt && !!g(14).rollVoidAt && !g(13).rollVoidUndone && !g(14).rollVoidUndone);
+      t('restore: its crate is billable on the open roll-up and in the Defra export', P.openRollup(st.orders, 'CNI0222', st.customers).ready.some(o => o.id === 11)
+        && P.defraOrders(st.orders, st.rollups, st.customers).some(o => o.id === 11));
+    } finally { sR.child.kill(); fs.rmSync(sR.dir, { recursive: true, force: true }); }
+  }
 
   /* ---- blocker 1: billed crates can never move to another customer or be billed again ---- */
   const port5 = port + 4;
