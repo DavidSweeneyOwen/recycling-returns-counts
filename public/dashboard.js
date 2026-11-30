@@ -341,9 +341,11 @@ async function toggleEvidence(){
   STATE.extraPhotos=j.extraPhotos;renderChrome();
   toast(j.extraPhotos?'Crate photos are on — the tablet offers them on every count':'Crate photos are off — the tablet stops offering them once the count it has open is saved');
 }
+/* RMA return logged on the tablet: a label only, it changes no stage or billing. */
+function rmaBadge(o){const r=P.rmaRef(o);return r?` <span class="badge rma" title="The paperwork photo shows ${esc(r)}: this was an RMA return logged on the tablet, not a rec count">${esc(r)} return · not a rec count</span>`:'';}
 function tagsFor(o,stage){
   const t=[];
-  const rma=P.rmaRef(o);if(rma)t.push(`<span class="badge rma" title="The paperwork photo shows ${esc(rma)}: this was an RMA return logged on the tablet, not a rec count">${esc(rma)} return · not a rec count</span>`);
+  if(P.rmaRef(o))t.push(rmaBadge(o).trim());
   if(o.dropOff)t.push('<span class="badge s-noso">Drop-off</span>');
   const evN=evidenceIds(o).length,evT=evidenceNotes(o);
   if(evN||evT.length)t.push(`<span class="badge s-awaiting" title="${esc(evT.join(' | ')||'Extra photos of the crate from the rec team — open Details')}">${evN?plural(evN,'crate photo'):''}${evN&&evT.length?' · ':''}${evT.length?'Note from rec team':''}</span>`);
@@ -453,7 +455,7 @@ const VIEWS={
   const row=x=>{
     if(x.r){const r=x.r,vs=rollVisits(r);return `<tr><td data-label="Order"><span class="mono">${esc(r.wtn)}</span> <span class="badge s-monthly">Monthly roll-up · ${plural(vs.length,'visit')}</span></td><td data-label="Customer">${esc(r.name)}</td><td class="mono" data-label="NetSuite no.">${esc(r.nsRef||'—')}</td><td data-label="Processed">${esc(x.when)}</td><td data-label="By">${esc(r.processedBy||'')}</td><td data-label="CO2 credit">—</td><td data-label="WTN"><a class="lbtn" href="/wtn/rollup/${r.id}?print=1" target="_blank">Season WTN (PDF)</a> <button class="lbtn" onclick="rollMark(${r.id},'processed',false)">Undo</button></td></tr>`;}
     const o=x.o,ext=P.extDone(o)?P.lastExtBill(o):null;
-    return `<tr><td data-label="Order"><span class="mono">${esc(o.so)}</span>${o.dropOff?' <span class="badge s-noso">Drop-off</span>':''}${o.amended?' <span class="badge s-awaiting">Amended</span>':''}${o.short?' <span class="badge s-awaiting">Short</span>':''}${monthlyInfo(o)?' <span class="badge s-monthly">Monthly</span>':''}${ext?` <span class="badge s-awaiting" title="${esc(ext.note||'')}">Billed outside the monthly roll-up · ${esc(ext.ref)}</span>`:''}</td>
+    return `<tr><td data-label="Order"><span class="mono">${esc(o.so)}</span>${rmaBadge(o)}${o.dropOff?' <span class="badge s-noso">Drop-off</span>':''}${o.amended?' <span class="badge s-awaiting">Amended</span>':''}${o.short?' <span class="badge s-awaiting">Short</span>':''}${monthlyInfo(o)?' <span class="badge s-monthly">Monthly</span>':''}${ext?` <span class="badge s-awaiting" title="${esc(ext.note||'')}">Billed outside the monthly roll-up · ${esc(ext.ref)}</span>`:''}</td>
       <td data-label="Customer">${esc(o.cust)}</td><td class="mono" data-label="NetSuite no.">${esc(o.nsRef||(ext&&ext.ref)||o.finalSo||'—')}</td><td data-label="Processed">${esc(x.when)}</td><td data-label="By">${esc(o.processedBy||(ext&&ext.by)||counterNames(o))}</td>
       <td data-label="CO2 credit">${o.co2>0?(o.creditAt?esc(o.creditAt):`<label class="tickbox"><input type="checkbox" onchange="mark(${o.id},'credit',this.checked)">due — ${o.co2}</label>`):'n/a'}</td>
       <td data-label="WTN"><a class="lbtn" href="/wtn/${o.id}?print=1" target="_blank">${esc(o.wtn||'WTN')} (PDF)</a> <button class="lbtn" onclick="openDetails(${o.id})">Details</button>${ext&&o.status==='open'?` <button class="lbtn" onclick="rollFinish(${o.id})">Finish</button>`:''}${ext&&STATE.adminEnabled?` <button class="lbtn" onclick="extUndoDialog(${o.id})">Unmark already billed</button>`:''}</td></tr>`;
@@ -479,7 +481,7 @@ const VIEWS={
   return head('s-neutral','Archive',`Still uncounted three months after the SO was raised`,
     'If the delivery is still expected, put it back on Awaiting count and it picks up where it left off.',searchBox('archive','Search SO or customer'),[all.length,'collections archived'],'archive')
    +(l.length?`<div class="tablewrap"><table class="stack"><thead><tr><th>SO</th><th>Customer</th><th>Raised</th><th>Age</th><th>Counted so far</th><th></th></tr></thead><tbody>${(SHOW_ALL?l:l.slice(-PAGE).reverse()).map(o=>`<tr>
-      <td class="mono" data-label="SO">${esc(o.so)}</td><td data-label="Customer">${esc(o.cust)}</td><td data-label="Raised">${esc(ukDate(o.date))}</td>
+      <td class="mono" data-label="SO">${esc(o.so)}${rmaBadge(o)}</td><td data-label="Customer">${esc(o.cust)}</td><td data-label="Raised">${esc(ukDate(o.date))}</td>
       <td data-label="Age"><span class="age old">${plural(Math.floor(P.ageDays(o.date)/30.4),'month')}</span></td>
       <td data-label="Counted so far">${o.counted} of ${o.crates} crates · ${units(o)?plural(units(o),'unit'):'nothing counted'}</td>
       <td style="text-align:right"><button class="btn quiet sm" onclick="keepOpen(${o.id})">Still expected — back to Awaiting</button>${o.counted>0?` <button class="btn quiet sm" onclick="closeShort(${o.id},${o.crates},${o.counted})">Close short</button>`:''}</td></tr>`).join('')}</tbody></table></div>`
@@ -531,8 +533,7 @@ function rollSection(c){
     const kind=P.isPlaceholder(o.so)?'Drop-off':'NetSuite SO',billedC=P.entriesCrates((o.counts||[]).filter(x=>P.entryPack(o,x)));
     const match=pend?`<b>“${esc(o.typedCust||o.cust)}” — matched to ${esc(c.code)}, confirm</b><small>${kind}${o.dropOff?' typed on the tablet':' matched by alias'}</small>`
       :`<span class="tick"></span> ${esc(o.cust)}<small>${kind} · ${o.custMatch==='picked'?'picked from the list':o.rollConfirmedAt?'confirmed by '+esc(o.rollConfirmedBy||'Rec admin'):'name matches the account'}${billedC?` · ${plural(billedC,'crate')} already billed`:''}</small>`;
-    const rmaR=P.rmaRef(o),rmaNote=rmaR?`<span class="badge rma">${esc(rmaR)} return · not a rec count</span>`:'';
-    const soNote=rmaNote+(P.isPlaceholder(o.so)?'':`<span class="soNote">Has NetSuite SO ${esc(o.so)} — close it in NetSuite when the pack is invoiced</span>`);
+    const soNote=rmaBadge(o)+(P.isPlaceholder(o.so)?'':`<span class="soNote">Has NetSuite SO ${esc(o.so)} — close it in NetSuite when the pack is invoiced</span>`);
     const photos=ph.map((id,i)=>`<a class="lbtn" href="/api/photo/${encodeURIComponent(id)}" target="_blank">Photo${ph.length>1?' '+(i+1):''}</a>`).join(' ')+' '+evidenceLinks(o);
     const canExt=!o.rollVoidAt&&ub(o).length>0,tick=canExt?`<label class="pick" title="Select for Mark selected as already billed"><input type="checkbox" ${extPicks.has(o.id)?'checked':''} onchange="extPick(${o.id},this.checked,${jsq(c.code)})" aria-label="Select ${esc(o.so)}"></label> `:'';
     const extBtn=canExt?` <button class="btn quiet sm" onclick="extBillDialog([${o.id}],${jsq(c.code)})">Already billed</button>`:'';
@@ -859,8 +860,8 @@ function downloadSelected(){
 const WHATS_NEW=[
   {id:'2026-11-30-rma-label',date:'30 November 2026',title:'RMA returns are labelled',points:[
     'Some RMA returns were logged on the tablet like a recycling crate, with the RMA number as the paperwork reference (for example Rma16435).',
-    'Those orders now carry a red label: RMA return · not a rec count. It shows on every list, on the monthly cards and in Details.',
-    'It is a label only. Nothing about the order, its stage or its billing changes. 7 orders have it today.']},
+    'Those orders now carry a red label: RMA return · not a rec count. It shows on every pipeline stage, on the monthly cards and in Details (not in Reports or the classic view).',
+    'It is a label only. Nothing about the order, its stage or its billing changes.']},
   {id:'2026-11-30-removed-dropoff',date:'30 November 2026',title:'Removed drop-offs can no longer take a count',points:[
     'Two Chubb drop-offs (DROP-2026-0445 and DROP-2026-0547) were removed as empty, then had a crate counted onto them a few minutes later. Those crates were billed nowhere and left out of the Defra export.',
     'Both are back on the Chubb monthly roll-up, so their 66 units go on the next Chubb season WTN. DROP-2026-0445 was counted on 29 October, so that pack starts on 29 October and overlaps the October pack (WTN-2026-0793) by a day. That is expected. The removal is kept on the order for the audit trail.',

@@ -124,8 +124,11 @@
      not a recycling crate. Label only: it changes no stage or billing. Needs digits after RMA so
      names like 'Armagh' or 'Carmarthen' never match. */
   function rmaRef(o) {
-    const m = /\brma\s*-?\s*(\d{3,})/i.exec([o && o.claimedRef, o && o.so, o && o.typedCust, o && o.cust].filter(Boolean).join(' '));
-    return m ? 'RMA' + m[1] : null;
+    for (const f of [o && o.claimedRef, o && o.so, o && o.typedCust, o && o.cust]) {   // each field on its own
+      const m = /\br\s*m\s*a\s*(?:no\.?|number|#|:|[-–_])?\s*(\d{3,})/i.exec(String(f || '')) || /rma(\d{3,})/i.exec(String(f || ''));   // glued, e.g. 2cratesRma16435
+      if (m) return 'RMA' + m[1];
+    }
+    return null;
   }
   function rollMatch(o, customers, now) {
     if (!o || o.rollVoidAt || o.rollupId || o.invoicedAt || o.wtnSentAt) return null;

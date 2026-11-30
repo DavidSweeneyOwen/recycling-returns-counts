@@ -24,6 +24,7 @@ console.log('\n  1. pipeline rules');
 const O = (x) => Object.assign({ id: 1, so: 'SO1C', status: 'done', counts: [], date: iso(1) }, x);
 t('RMA label: tablet RMA refs are spotted (Rma16435, Rma16272/2crates, RMA 15087)', P.rmaRef(O({ claimedRef: 'Rma16435' })) === 'RMA16435' && P.rmaRef(O({ claimedRef: 'Rma16272/2crates' })) === 'RMA16272' && P.rmaRef(O({ claimedRef: 'RMA 15087' })) === 'RMA15087');
 t('RMA label: Armagh, Carmarthen and plain SOs are never RMAs', !P.rmaRef(O({ cust: 'SFS (Armagh) Limited' })) && !P.rmaRef(O({ cust: 'ABS Carmarthen' })) && !P.rmaRef(O({})));
+t('RMA label: other typings (RMA:, RMA#, RMA no., en dash, underscore, R M A, 2cratesRma)', ['RMA:16435','RMA#16435','RMA no. 16435','RMA–16435','RMA_16435','R M A 16435','2cratesRma16435','Rma16138return'].every(x => /^RMA\d+$/.test(P.rmaRef(O({ claimedRef: x })) || '')) && !P.rmaRef(O({ cust: 'Pharma 1234' })) && !P.rmaRef(O({ cust: 'Karma 500' })));
 t('RMA label changes no stage', P.stageOf(O({ status: 'open', claimedRef: 'Rma16435' })) === 'awaiting');
 t('open -> awaiting', P.stageOf(O({ status: 'open' })) === 'awaiting');
 t('open 91 days -> archive', P.stageOf(O({ status: 'open', date: iso(91) })) === 'archive');
