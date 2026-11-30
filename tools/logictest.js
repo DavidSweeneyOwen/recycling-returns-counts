@@ -22,6 +22,9 @@ const iso = daysAgo => new Date(now - daysAgo * DAY).toISOString().slice(0, 10);
 /* ---------------- 1. pipeline rules ---------------- */
 console.log('\n  1. pipeline rules');
 const O = (x) => Object.assign({ id: 1, so: 'SO1C', status: 'done', counts: [], date: iso(1) }, x);
+t('RMA label: tablet RMA refs are spotted (Rma16435, Rma16272/2crates, RMA 15087)', P.rmaRef(O({ claimedRef: 'Rma16435' })) === 'RMA16435' && P.rmaRef(O({ claimedRef: 'Rma16272/2crates' })) === 'RMA16272' && P.rmaRef(O({ claimedRef: 'RMA 15087' })) === 'RMA15087');
+t('RMA label: Armagh, Carmarthen and plain SOs are never RMAs', !P.rmaRef(O({ cust: 'SFS (Armagh) Limited' })) && !P.rmaRef(O({ cust: 'ABS Carmarthen' })) && !P.rmaRef(O({})));
+t('RMA label changes no stage', P.stageOf(O({ status: 'open', claimedRef: 'Rma16435' })) === 'awaiting');
 t('open -> awaiting', P.stageOf(O({ status: 'open' })) === 'awaiting');
 t('open 91 days -> archive', P.stageOf(O({ status: 'open', date: iso(91) })) === 'archive');
 t('open 91 days kept open -> awaiting', P.stageOf(O({ status: 'open', date: iso(91), keepOpen: 'x' })) === 'awaiting');

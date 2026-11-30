@@ -120,6 +120,13 @@
     if (o.rollRejectCode) return o.rollRejectCode;
     return (o.rollOutAt && /^rejected/.test(o.rollOutWhy || '')) ? o.rollCode : null;   // 385cc58 data
   }
+  /* An RMA return logged on the tablet (the paperwork photo shows an RMA number, e.g. 'Rma16435'),
+     not a recycling crate. Label only: it changes no stage or billing. Needs digits after RMA so
+     names like 'Armagh' or 'Carmarthen' never match. */
+  function rmaRef(o) {
+    const m = /\brma\s*-?\s*(\d{3,})/i.exec([o && o.claimedRef, o && o.so, o && o.typedCust, o && o.cust].filter(Boolean).join(' '));
+    return m ? 'RMA' + m[1] : null;
+  }
   function rollMatch(o, customers, now) {
     if (!o || o.rollVoidAt || o.rollupId || o.invoicedAt || o.wtnSentAt) return null;
     if (isAged(o, now) && !hasBilled(o)) return null;   // part-billed: stays until Finish, never drops into Archive
@@ -295,5 +302,5 @@
 
   return { AGED_DAYS, STAGES, isPlaceholder, noSo, ageDays, isAged, norm, findCustomer, matchTyped, suggest,
     classifyDropoff, seedCustomers, addAliases, companyNorm, rollMatch, rollState, stageOf, rollupStage, openRollup,
-    movesOnToggle, aliasProblem, aliasMoves, sentOffRoll, ukIso, quarterOf, monthlySince, countedCrates, orderUnits, entryPack, unbilled, billedOn, hasBilled, isExt, extDone, lastExtBill, partBilled, crateBilled, entriesCrates, entriesUnits, defraOrders, adminCheck };
+    movesOnToggle, aliasProblem, aliasMoves, sentOffRoll, ukIso, quarterOf, monthlySince, countedCrates, orderUnits, entryPack, unbilled, billedOn, hasBilled, isExt, extDone, lastExtBill, partBilled, crateBilled, entriesCrates, entriesUnits, defraOrders, adminCheck, rmaRef };
 });

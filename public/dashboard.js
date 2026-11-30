@@ -343,6 +343,7 @@ async function toggleEvidence(){
 }
 function tagsFor(o,stage){
   const t=[];
+  const rma=P.rmaRef(o);if(rma)t.push(`<span class="badge rma" title="The paperwork photo shows ${esc(rma)}: this was an RMA return logged on the tablet, not a rec count">${esc(rma)} return · not a rec count</span>`);
   if(o.dropOff)t.push('<span class="badge s-noso">Drop-off</span>');
   const evN=evidenceIds(o).length,evT=evidenceNotes(o);
   if(evN||evT.length)t.push(`<span class="badge s-awaiting" title="${esc(evT.join(' | ')||'Extra photos of the crate from the rec team — open Details')}">${evN?plural(evN,'crate photo'):''}${evN&&evT.length?' · ':''}${evT.length?'Note from rec team':''}</span>`);
@@ -530,7 +531,8 @@ function rollSection(c){
     const kind=P.isPlaceholder(o.so)?'Drop-off':'NetSuite SO',billedC=P.entriesCrates((o.counts||[]).filter(x=>P.entryPack(o,x)));
     const match=pend?`<b>“${esc(o.typedCust||o.cust)}” — matched to ${esc(c.code)}, confirm</b><small>${kind}${o.dropOff?' typed on the tablet':' matched by alias'}</small>`
       :`<span class="tick"></span> ${esc(o.cust)}<small>${kind} · ${o.custMatch==='picked'?'picked from the list':o.rollConfirmedAt?'confirmed by '+esc(o.rollConfirmedBy||'Rec admin'):'name matches the account'}${billedC?` · ${plural(billedC,'crate')} already billed`:''}</small>`;
-    const soNote=P.isPlaceholder(o.so)?'':`<span class="soNote">Has NetSuite SO ${esc(o.so)} — close it in NetSuite when the pack is invoiced</span>`;
+    const rmaR=P.rmaRef(o),rmaNote=rmaR?`<span class="badge rma">${esc(rmaR)} return · not a rec count</span>`:'';
+    const soNote=rmaNote+(P.isPlaceholder(o.so)?'':`<span class="soNote">Has NetSuite SO ${esc(o.so)} — close it in NetSuite when the pack is invoiced</span>`);
     const photos=ph.map((id,i)=>`<a class="lbtn" href="/api/photo/${encodeURIComponent(id)}" target="_blank">Photo${ph.length>1?' '+(i+1):''}</a>`).join(' ')+' '+evidenceLinks(o);
     const canExt=!o.rollVoidAt&&ub(o).length>0,tick=canExt?`<label class="pick" title="Select for Mark selected as already billed"><input type="checkbox" ${extPicks.has(o.id)?'checked':''} onchange="extPick(${o.id},this.checked,${jsq(c.code)})" aria-label="Select ${esc(o.so)}"></label> `:'';
     const extBtn=canExt?` <button class="btn quiet sm" onclick="extBillDialog([${o.id}],${jsq(c.code)})">Already billed</button>`:'';
@@ -855,6 +857,10 @@ function downloadSelected(){
 /* ============ what's new ============ */
 /* Newest first. Add an entry here with every release the office will notice. */
 const WHATS_NEW=[
+  {id:'2026-11-30-rma-label',date:'30 November 2026',title:'RMA returns are labelled',points:[
+    'Some RMA returns were logged on the tablet like a recycling crate, with the RMA number as the paperwork reference (for example Rma16435).',
+    'Those orders now carry a red label: RMA return · not a rec count. It shows on every list, on the monthly cards and in Details.',
+    'It is a label only. Nothing about the order, its stage or its billing changes. 7 orders have it today.']},
   {id:'2026-11-30-removed-dropoff',date:'30 November 2026',title:'Removed drop-offs can no longer take a count',points:[
     'Two Chubb drop-offs (DROP-2026-0445 and DROP-2026-0547) were removed as empty, then had a crate counted onto them a few minutes later. Those crates were billed nowhere and left out of the Defra export.',
     'Both are back on the Chubb monthly roll-up, so their 66 units go on the next Chubb season WTN. DROP-2026-0445 was counted on 29 October, so that pack starts on 29 October and overlaps the October pack (WTN-2026-0793) by a day. That is expected. The removal is kept on the order for the audit trail.',
