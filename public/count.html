@@ -289,7 +289,11 @@ const NEWS=[
   {id:'2026-11-20-wet-chem',date:'20 November 2026',title:'Wet chem now has its own boxes',points:[
     'Near the bottom of the count screen, just above Other, there is a new yellow <b>Wet Chem</b> section: <b>2L</b>, <b>3L</b> and <b>6L</b>.',
     'Count wet chemical extinguishers there. Please do not type them under Other any more.',
-    'Any other wet chem size (for example 9L) still goes under Other, as before.']}
+    'Any other wet chem size (for example 9L) still goes under Other, as before.']},
+  {id:'2026-11-30-removed-dropoff',date:'30 November 2026',title:'If the office removes a drop-off',points:[
+    'Sometimes the office removes an empty drop-off from a monthly account while you are still counting it.',
+    'The tablet now stops you and says so, instead of saving the crate where nobody will bill it.',
+    'If you see that message, start a <b>new drop-off</b> for the crate and let the office know.']}
 ];
 function newsKey(){return 'recNewsSeen:'+String(counter||'').trim().toLowerCase();}
 function newsSeen(){try{const v=JSON.parse(localStorage.getItem(newsKey())||'[]');return Array.isArray(v)?v:[];}catch(e){return [];}}

@@ -515,7 +515,25 @@ function onStoreReady() {
   db.orders.filter(o => !o.wtn && (o.counts || []).length && (Pipeline.rollState(o, db.customers) || Pipeline.hasBilled(o)))
     .sort((a, b) => a.id - b.id).forEach(o => { o.wtn = nextWTN(); o.wtnFromRollup = nowStamp(); });
   if (!Array.isArray(db.rollups)) db.rollups = [];
+  restoreCountedRemovals();   // additive; saved with the next normal save
   return startSync();
+}
+/* Remove empty drop-off only works on a drop-off with nothing counted, but until 30/11/2026 the
+   tablet could still count a crate onto it afterwards (DROP-2026-0445 and -0547: removed, then
+   counted 2-3 minutes later). Those crates were billed nowhere and left out of the Defra export.
+   Any removed drop-off that has crates counted, none billed, is put back on its roll-up. The
+   removal is kept in rollVoidUndone for the audit trail. addCount now refuses removed drop-offs,
+   so this only ever finds orders from before that fix. */
+function restoreCountedRemovals() {
+  let n = 0;
+  db.orders.forEach(o => {
+    if (!o || !o.rollVoidAt || !(o.counts || []).length || Pipeline.hasBilled(o) || o.invoicedAt) return;
+    o.rollVoidUndone = { rollVoidAt: o.rollVoidAt, rollVoidBy: o.rollVoidBy || null, rollVoidWhy: o.rollVoidWhy || null,
+      undoneAt: nowStamp(), why: 'crates were counted after it was removed, so it goes back on the roll-up' };
+    delete o.rollVoidAt; delete o.rollVoidBy; delete o.rollVoidWhy; n++;
+  });
+  if (n) console.log(`Put ${n} removed drop-off(s) with counted crates back on their roll-up`);
+  return n;
 }
 let syncStarted = false;
 function startSync() {
@@ -535,6 +553,7 @@ function addCount(orderId, by, lines, crates, photoId, extraPhotos, note) {
   const o = db.orders.find(x => x.id === Number(orderId));
   if (!o) return { error: 'Order not found' };
   if (o.status !== 'open') return { error: 'Order already completed' };
+  if (o.rollVoidAt) return { error: `${o.so} was removed by the office (${o.rollVoidBy || 'Rec admin'}, ${o.rollVoidAt}), so this crate was not saved. Start a new drop-off for it and tell the office.` };
   if (!by || !lines || !lines.length) return { error: 'Missing counter name or counts' };
   const already = countedCrates(o);
   const remaining = o.crates - already;
@@ -696,6 +715,10 @@ function rollLocked(o) {
     || (Pipeline.hasBilled(o) && !o.invoicedAt));   // a crate already on a season pack can never move or be billed again
 }
 function rollGuard(res, orders, opts) {
+  /* A drop-off removed from a roll-up is frozen: nothing may be counted onto it, merged into it,
+     moved to or from it, or marked, or its crates would be billed nowhere (30/11/2026). */
+  const gone = (orders || []).find(x => x && x.rollVoidAt);
+  if (gone) { json(res, 409, { error: `${gone.so} was removed from the monthly roll-up (${gone.rollVoidBy || 'Rec admin'}, ${gone.rollVoidAt}) — it cannot be changed` }); return true; }
   const o = (orders || []).find(x => x && (opts && opts.allowOpen ? (!!x.rollupId || Pipeline.hasBilled(x)) : rollLocked(x)));
   if (!o) return false;
   const m = Pipeline.rollMatch(o, db.customers);
@@ -883,6 +906,7 @@ const server = http.createServer((req, res) => {
            whatever number was on it either way, and the office resolves it from the
            No SO Yet tab (same place a drop-off gets its real SO attached). */
         if (!o) return json(res, 200, { error: `No collection found for ${so} — check the number on the paperwork`, tried: so });
+        if (o.rollVoidAt) return json(res, 200, { error: `${so} was removed by the office — start a new drop-off and tell the office`, tried: so, knownCust: o.cust });
         if (o.status === 'done') return json(res, 200, { error: `${so} is already fully counted (${o.crates} of ${o.crates} crates)`, tried: so, knownCust: o.cust });
         json(res, 200, { ok: true, order: { id: o.id, so: o.so, cust: o.cust, date: o.date, by: o.by, crates: o.crates, counted: countedCrates(o) } });
       } catch (e) { json(res, 400, { error: 'Bad request' }); }
@@ -1087,7 +1111,7 @@ const server = http.createServer((req, res) => {
         if (rollGuard(res, [target])) return;
         const key = String(target.cust || '').trim().toLowerCase();
         if (!key) return json(res, 400, { error: 'That collection has no customer name to group on' });
-        const group = db.orders.filter(o => !rollLocked(o) && o.dropOff && o.status === 'open' && !o.wtn
+        const group = db.orders.filter(o => !rollLocked(o) && !o.rollVoidAt && o.dropOff && o.status === 'open' && !o.wtn
           && String(o.cust || '').trim().toLowerCase() === key);
         if (group.length < 2) return json(res, 400, { error: 'Nothing to merge — only one open drop-off for this customer' });
         group.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || a.id - b.id);
@@ -1185,7 +1209,7 @@ const server = http.createServer((req, res) => {
         const month = String(target.date || '').slice(0, 7);
         if (!/^\d{4}-\d{2}$/.test(month)) return json(res, 400, { error: 'That collection has no usable date' });
 
-        const group = db.orders.filter(o => !rollLocked(o) && !o.invoicedAt
+        const group = db.orders.filter(o => !rollLocked(o) && !o.rollVoidAt && !o.invoicedAt
           && String(o.date || '').slice(0, 7) === month
           && sameMonthlyAccount(o.cust, acct));
         if (group.length < 2) return json(res, 400, { error: `Only one ${acct.name} collection in ${month} — nothing to consolidate` });

@@ -652,7 +652,7 @@ function liveCheck() {
         const counts = {};
         state.orders.forEach(o => {
           const s = P.stageOf(o); counts[s] = (counts[s] || 0) + 1;
-          if (!['awaiting','noso','counted','wtn','processed','archive','monthly','rolled'].includes(s)) bad.push(o.so + ' has no stage');
+          if (!['awaiting','noso','counted','wtn','processed','archive','monthly','rolled','removed'].includes(s)) bad.push(o.so + ' has no stage');
           if (s === 'processed' && !(o.status === 'done' && o.invoicedAt)) bad.push(o.so + ' Processed but not invoiced in classic');
           if ((s === 'counted' || s === 'wtn') && !(o.status === 'done' && !o.invoicedAt)) bad.push(o.so + ' on ' + s + ' but not on classic Counted');
           if (s === 'noso' && !P.noSo(o)) bad.push(o.so + ' on No SO yet but has an SO');

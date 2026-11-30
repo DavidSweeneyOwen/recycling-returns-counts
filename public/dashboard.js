@@ -837,6 +837,27 @@ function downloadSelected(){
   window.open(`/wtn-batch?ids=${ids.join(',')}&r=${rs.join(',')}&print=1`,'_blank');
 }
 
+/* ============ what's new ============ */
+/* Newest first. Add an entry here with every release the office will notice. */
+const WHATS_NEW=[
+  {id:'2026-11-30-removed-dropoff',date:'30 November 2026',title:'Removed drop-offs can no longer take a count',points:[
+    'Two Chubb drop-offs (DROP-2026-0445 and DROP-2026-0547) were removed as empty, then had a crate counted onto them a few minutes later. Those crates were billed nowhere and left out of the Defra export.',
+    'Both are back on the Chubb monthly roll-up, so their 66 units go on the November season WTN. The removal is kept on the order for the audit trail.',
+    'From now on a removed drop-off is frozen: the tablet refuses a count on it and tells the counter to start a new drop-off, and it cannot be merged, moved or marked.']},
+  {id:'2026-11-20-wet-chem',date:'20 November 2026',title:'Wet Chem has its own lines',points:[
+    'Wet Chem 2L, 3L and 6L are counted on their own lines and bill as SC-WCH-002, -003 and -006. Before this they were typed under Other.']},
+  {id:'2026-11-17-crate-photos',date:'17 November 2026',title:'Crate photos on every count',points:[
+    'The rec team can add up to 10 photos and a note to any count. Look for the crate photos badge on an order. Switch it off with Crate photos on count in the sidebar.']}
+];
+function newsSeenId(){try{return localStorage.getItem('rrcNewsSeen')||'';}catch(e){return '';}}
+function newsMark(){try{localStorage.setItem('rrcNewsSeen',WHATS_NEW[0].id);}catch(e){}const d=document.getElementById('newsDot');if(d)d.hidden=true;}
+function newsInit(){const d=document.getElementById('newsDot');if(d)d.hidden=newsSeenId()===WHATS_NEW[0].id;}
+function openNews(){const seen=newsSeenId(),at=WHATS_NEW.findIndex(x=>x.id===seen);
+  openDialog(`<h3 id="dTitle">What's new</h3><p class="lead">Changes to the recycling returns app, newest first.</p><ol class="news-list">${WHATS_NEW.map((x,i)=>`<li style="--i:${i}"><div class="when">${esc(x.date)}${(at<0?i===0:i<at)?'<span class="new">New</span>':''}</div><h4>${esc(x.title)}</h4><ul>${x.points.map(p=>`<li>${esc(p)}</li>`).join('')}</ul></li>`).join('')}</ol>
+    <div class="d-actions"><button class="btn" onclick="closeDialog()">OK</button></div>`);
+  newsMark();}
+newsInit();
+
 /* ============ dialog + details ============ */
 let lastFocus=null;
 function openDialog(html,cls){lastFocus=document.activeElement;const d=document.getElementById('dialog');d.className='dialog '+(cls||'');d.innerHTML=html;
