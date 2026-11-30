@@ -522,7 +522,8 @@ function rollSection(c){
     ['pending','Needs confirm',R.pending,'Typed on the tablet or matched by alias — not billed until you confirm.'],
     ['ready','Ready to bill',R.ready,'Every crate counted so far is billed, whether or not more are coming.'],
     ['billed','Billed — no new crates',R.billedOpen,'Everything counted is on a season WTN. More crates go on the next one; Finish when no more are coming.'],
-    ['empty','No crates counted yet',R.empty,'Nothing to bill. Remove an empty drop-off if nothing is coming.']];
+    ['empty','No crates counted yet',R.empty,'Nothing to bill. Remove an empty drop-off if nothing is coming.'],
+    ['removed','Removed drop-offs (last 60 days)',removedOf(c.code),'Removed as empty. If a crate for one turns up, Put back so the tablet can count it.']];
   const vrow=o=>{
     const pend=rollStateOf(o)==='pending',ph=[...new Set([o.photoId,...(o.counts||[]).map(x=>x.photoId)].filter(Boolean))];
     const th=ph.length?`<a class="thumb" href="/api/photo/${encodeURIComponent(ph[0])}" target="_blank" title="View photo"><img src="/api/photo/${encodeURIComponent(ph[0])}" alt="Photo for ${esc(o.so)}" loading="lazy"></a>`:'<span class="thumb">No photo</span>';
@@ -531,9 +532,10 @@ function rollSection(c){
       :`<span class="tick"></span> ${esc(o.cust)}<small>${kind} · ${o.custMatch==='picked'?'picked from the list':o.rollConfirmedAt?'confirmed by '+esc(o.rollConfirmedBy||'Rec admin'):'name matches the account'}${billedC?` · ${plural(billedC,'crate')} already billed`:''}</small>`;
     const soNote=P.isPlaceholder(o.so)?'':`<span class="soNote">Has NetSuite SO ${esc(o.so)} — close it in NetSuite when the pack is invoiced</span>`;
     const photos=ph.map((id,i)=>`<a class="lbtn" href="/api/photo/${encodeURIComponent(id)}" target="_blank">Photo${ph.length>1?' '+(i+1):''}</a>`).join(' ')+' '+evidenceLinks(o);
-    const canExt=ub(o).length>0,tick=canExt?`<label class="pick" title="Select for Mark selected as already billed"><input type="checkbox" ${extPicks.has(o.id)?'checked':''} onchange="extPick(${o.id},this.checked,${jsq(c.code)})" aria-label="Select ${esc(o.so)}"></label> `:'';
+    const canExt=!o.rollVoidAt&&ub(o).length>0,tick=canExt?`<label class="pick" title="Select for Mark selected as already billed"><input type="checkbox" ${extPicks.has(o.id)?'checked':''} onchange="extPick(${o.id},this.checked,${jsq(c.code)})" aria-label="Select ${esc(o.so)}"></label> `:'';
     const extBtn=canExt?` <button class="btn quiet sm" onclick="extBillDialog([${o.id}],${jsq(c.code)})">Already billed</button>`:'';
-    const act=pend?`<button class="btn amber sm" onclick="rollConfirm(${o.id},true)">Confirm</button><button class="lbtn" onclick="rollConfirm(${o.id},false)">Not ${esc(c.code)}</button>`
+    const gone=!!o.rollVoidAt;
+    const act=gone?`<span class="meta">Removed by ${esc(o.rollVoidBy||'Rec admin')}, ${esc(o.rollVoidAt)}</span> <button class="btn quiet sm" onclick="rollUnremove(${o.id})">Put back</button>`:pend?`<button class="btn amber sm" onclick="rollConfirm(${o.id},true)">Confirm</button><button class="lbtn" onclick="rollConfirm(${o.id},false)">Not ${esc(c.code)}</button>`
       :!(o.counts||[]).length&&o.dropOff?`<button class="btn quiet sm" onclick="rollRemove(${o.id})">Remove empty drop-off</button>`
       :(o.counts||[]).length&&!ub(o).length?`<button class="btn quiet sm" onclick="rollFinish(${o.id})">Finish</button>`:'';
     const last=`<div class="vact">${pend?'':esc(counterNames(o)||o.by||'')} ${act}${extBtn} ${photos} <button class="lbtn" onclick="openDetails(${o.id})">Details</button></div>`;
@@ -619,6 +621,19 @@ async function confirmPicked(code){
   const j=await api('/api/roll-confirm',{orderIds:ids,confirm:true,by:adminName()});
   if(j.error){toast(j.error);return;}
   closeDialog();toast(`${plural(j.count,'order')} confirmed onto ${code}`);refresh();
+}
+/* Removed drop-offs of one account, removed in the last 60 days (newest last, like the other groups). */
+function removedOf(code){
+  const cut=Date.now()-60*864e5;
+  return STATE.orders.filter(o=>{if(!o.rollVoidAt||o.invoicedAt)return false;
+    const d=dmy(String(o.rollVoidAt).split(',')[0]);if(d&&new Date(d).getTime()<cut)return false;
+    const m=P.rollMatch(Object.assign({},o,{rollVoidAt:null}),STATE.customers);return !!m&&m.code===code;});
+}
+async function rollUnremove(id){
+  const o=STATE.orders.find(x=>x.id===id);
+  if(!confirm(`Put ${o?o.so:'this drop-off'} back on the roll-up? The tablet can then count crates on it again.`))return;
+  const j=await api('/api/roll-unremove',{orderId:id,by:adminName()});if(j.error){toast(j.error);return;}
+  toast(`${j.so} put back on the roll-up`);refresh();
 }
 async function rollRemove(id){
   if(!confirm('Remove this empty drop-off from the roll-up? It is kept on record as removed, never deleted.'))return;
@@ -843,7 +858,8 @@ const WHATS_NEW=[
   {id:'2026-11-30-removed-dropoff',date:'30 November 2026',title:'Removed drop-offs can no longer take a count',points:[
     'Two Chubb drop-offs (DROP-2026-0445 and DROP-2026-0547) were removed as empty, then had a crate counted onto them a few minutes later. Those crates were billed nowhere and left out of the Defra export.',
     'Both are back on the Chubb monthly roll-up, so their 66 units go on the next Chubb season WTN. DROP-2026-0445 was counted on 29 October, so that pack starts on 29 October and overlaps the October pack (WTN-2026-0793) by a day. That is expected. The removal is kept on the order for the audit trail.',
-    'From now on a removed drop-off is frozen: the tablet refuses a count on it and tells the counter to start a new drop-off, and it cannot be merged, moved or marked.']},
+    'From now on a removed drop-off is frozen: the tablet refuses a count on it and tells the counter to start a new drop-off, and it cannot be merged, moved or marked.',
+    'Override: each monthly account card now lists drop-offs removed in the last 60 days. If a crate for one turns up, click Put back and the tablet can count it again.']},
   {id:'2026-11-20-wet-chem',date:'20 November 2026',title:'Wet Chem has its own lines',points:[
     'Wet Chem 2L, 3L and 6L are counted on their own lines and bill as SC-WCH-002, -003 and -006. Before this they were typed under Other.']},
   {id:'2026-11-17-crate-photos',date:'17 November 2026',title:'Crate photos on every count',points:[

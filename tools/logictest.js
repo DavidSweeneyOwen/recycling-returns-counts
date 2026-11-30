@@ -400,6 +400,10 @@ async function e2e() {
       && !((await req(port4, 'GET', '/api/state')).json.orders.find(x => x.id === empty.id).counts || []).length);
     t('removed drop-off: mark and merge are refused (409)', (await req(port4, 'POST', '/api/mark', { orderId: empty.id, field: 'wtnSent' })).status === 409
       && (await req(port4, 'POST', '/api/merge-drops', { orderId: empty.id })).status === 409);
+    t('Put back (override): a removed drop-off rejoins the roll-up, logged, and can be counted again', (await req(port4, 'POST', '/api/roll-unremove', { orderId: empty.id, by: 'O' })).json.ok
+      && (await req(port4, 'POST', '/api/count', { orderId: empty.id, by: 'T', lines: [{ p: 'Water 6L', q: 2 }], crates: 1, photoId: 'x.jpg' })).json.ok
+      && (await req(port4, 'GET', '/api/state')).json.orders.find(x => x.id === empty.id).rollPutBack[0].putBackBy === 'O');
+    t('Put back refused on an order that was never removed', (await req(port4, 'POST', '/api/roll-unremove', { orderId: o.id, by: 'O' })).status === 400);
     t('finished drop-off left the roll-up on pack 2, closed at 3 crates', me().rollupId === p2.rollup.id && me().status === 'done' && me().crates === 3 && me().wtnSentAt);
     t('revert allowed once nothing part-billed is open', (await req(port4, 'POST', '/api/customer-billing', { code: 'CNI0222', billing: 'per-order', by: 'T' }, K)).json.ok);
   } finally { s4.child.kill(); fs.rmSync(s4.dir, { recursive: true, force: true }); }

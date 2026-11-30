@@ -1597,6 +1597,18 @@ const server = http.createServer((req, res) => {
     o.rollVoidAt = nowStamp(); o.rollVoidBy = String(b.by || '').trim() || 'Rec admin'; o.rollVoidWhy = 'empty drop-off removed from the monthly roll-up';
     saveDb(); json(res, 200, { ok: true, so: o.so });
   })) return;
+  /* Put back (override): undo Remove empty drop-off, e.g. when a crate for it turns up after all.
+     It rejoins its roll-up and the tablet can count on it again. Logged on the order. */
+  if (post('/api/roll-unremove', b => {
+    const o = db.orders.find(x => x.id === Number(b.orderId));
+    if (!o) return json(res, 404, { error: 'Order not found' });
+    if (!o.rollVoidAt) return json(res, 400, { error: `${o.so} has not been removed` });
+    if (o.invoicedAt || Pipeline.hasBilled(o)) return json(res, 400, { error: `${o.so} has been billed — it cannot be put back` });
+    const by = String(b.by || '').trim() || 'Rec admin';
+    (o.rollPutBack = o.rollPutBack || []).push({ rollVoidAt: o.rollVoidAt, rollVoidBy: o.rollVoidBy || null, putBackAt: nowStamp(), putBackBy: by });
+    delete o.rollVoidAt; delete o.rollVoidBy; delete o.rollVoidWhy;
+    saveDb(); json(res, 200, { ok: true, so: o.so });
+  })) return;
   /* Finish: a part-counted member whose counted crates are all billed and no more are
      coming. It closes at what came in and leaves the roll-up with its last pack. */
   if (post('/api/roll-finish', b => {
