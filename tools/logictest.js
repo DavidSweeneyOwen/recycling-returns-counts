@@ -426,6 +426,8 @@ async function e2e() {
       t('restore: a removed drop-off with billed or invoiced crates is left alone', !!g(13).rollVoidAt && !!g(14).rollVoidAt && !g(13).rollVoidUndone && !g(14).rollVoidUndone);
       t('restore: its crate is billable on the open roll-up and in the Defra export', P.openRollup(st.orders, 'CNI0222', st.customers).ready.some(o => o.id === 11)
         && P.defraOrders(st.orders, st.rollups, st.customers).some(o => o.id === 11));
+      t('Put back refused once the account is billed per order', (await req(portR, 'POST', '/api/customer-billing', { code: 'CNI0222', billing: 'per-order', by: 'T' }, { 'X-Admin-Key': 'kR' })).json.ok
+        && (await req(portR, 'POST', '/api/roll-unremove', { orderId: 12, by: 'O' })).status === 400);
     } finally { sR.child.kill(); fs.rmSync(sR.dir, { recursive: true, force: true }); }
   }
 

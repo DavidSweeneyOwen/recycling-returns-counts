@@ -1604,6 +1604,7 @@ const server = http.createServer((req, res) => {
     if (!o) return json(res, 404, { error: 'Order not found' });
     if (!o.rollVoidAt) return json(res, 400, { error: `${o.so} has not been removed` });
     if (o.invoicedAt || Pipeline.hasBilled(o)) return json(res, 400, { error: `${o.so} has been billed — it cannot be put back` });
+    if (!Pipeline.rollMatch(Object.assign({}, o, { rollVoidAt: null }), db.customers)) return json(res, 400, { error: `${o.so} is not on a monthly account any more — it cannot be put back` });
     const by = String(b.by || '').trim() || 'Rec admin';
     (o.rollPutBack = o.rollPutBack || []).push({ rollVoidAt: o.rollVoidAt, rollVoidBy: o.rollVoidBy || null, putBackAt: nowStamp(), putBackBy: by });
     delete o.rollVoidAt; delete o.rollVoidBy; delete o.rollVoidWhy;

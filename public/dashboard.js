@@ -515,7 +515,7 @@ function rollSection(c){
   const top=`<div><span class="badge">Monthly rolling · billed by the crate</span><h3>${esc(c.name)}</h3><div class="meta"><span class="mono">${esc(c.code)}</span>${all.length?` · open since ${esc(ukDate(oldestO.date))} · no SO until you process`:' · nothing open since the last Process'}</div></div>`;
   const sentN=P.sentOffRoll(STATE.orders,STATE.customers,c.code).length;
   const sentNote=sentN?`<div class="warn-box" style="margin:12px 0">${plural(sentN,'order')} of ${esc(c.name)} ${sentN===1?'has':'have'} a per-order WTN marked sent, so ${sentN===1?'it is':'they are'} not on this card. ${STATE.adminEnabled?`<button class="btn quiet sm" onclick="unsendDialog(${jsq(c.code)})">Not sent? Move to monthly…</button>`:`<span class="lock-line">${ICON.lock}Moving them needs the admin key</span>`}</div>`:'';
-  if(!all.length)return `<section class="roll s-monthly"><div class="roll-head">${top}</div>${sentNote}<div class="roll-foot"><span class="hint">Every new ${esc(c.name)} order — NetSuite SO or drop-off — joins this roll-up.</span>${revert}</div></section>`;
+  if(!all.length&&!removedOf(c.code).length)return `<section class="roll s-monthly"><div class="roll-head">${top}</div>${sentNote}<div class="roll-foot"><span class="hint">Every new ${esc(c.name)} order — NetSuite SO or drop-off — joins this roll-up.</span>${revert}</div></section>`;
   const ub=o=>P.unbilled(o),uc=o=>P.entriesCrates(ub(o)),uu=o=>P.entriesUnits(ub(o));
   const sum=(l,f)=>l.reduce((a,o)=>a+f(o),0);
   const groups=[
