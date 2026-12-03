@@ -497,9 +497,15 @@ const VIEWS={
   const btn=c=>!STATE.adminEnabled?`<span class="lock-line" title="Read-only">${ICON.lock}Read-only</span>`
     :c.billing==='monthly'?`<button class="btn quiet sm" onclick="billingDialog(${jsq(c.code)},'per-order')">Revert to per order</button>`
     :`<button class="btn quiet sm" onclick="billingDialog(${jsq(c.code)},'monthly')">Switch to monthly</button>`;
-  return head('s-neutral','Customers',`${lock}`,'How each customer is billed. Switching a customer to monthly pulls their open orders into one roll-up. Reverting splits it back out. It is refused while a pack is unsent, or while an open order still has billed crates (Finish it first).',searchBox('customers','Search name, code or alias'),null,'customers')
-   +`<div class="tablewrap"><table class="stack"><thead><tr><th>Customer</th><th>Aliases typed on /count</th><th class="num">Visits picked on /count</th><th>Billing</th></tr></thead><tbody>${l.map(c=>{const h=(c.history||[])[0];return `<tr>
-      <td data-label="Customer"><b style="font-weight:600">${esc(c.name)}</b><div class="mono" style="font-size:12px;color:var(--ink-3)">${esc(c.code||'no code')}</div>${c.note?`<div class="meta">${esc(c.note)}</div>`:''}${h?`<div class="meta">Changed by ${esc(h.by)}, ${esc(h.when)}</div>`:''}</td>
+  const addBtn=STATE.adminEnabled?`<button class="btn sm" onclick="addCustDialog()">+ Add customer</button>`:'';
+  /* House motion: rows slide up staggered the first time the tab is drawn in this page load, and a
+     customer just added flashes once. Background refreshes redraw without replaying either. */
+  const anim=!CUST_ANIM.shown,flash=CUST_ANIM.flash;CUST_ANIM.shown=true;CUST_ANIM.flash='';
+  const rowCls=c=>[anim?'row-in':'',flash&&c.code===flash?'row-flash':''].filter(Boolean).join(' ');
+  const rmBtn=c=>STATE.adminEnabled&&c.addedAt&&!P.customerRemovable(c,STATE.orders,STATE.rollups)?` <button class="lbtn" onclick="removeCust(${jsq(c.code)})">Remove</button>`:'';
+  return head('s-neutral','Customers',`${lock}`,'How each customer is billed. Add any NetSuite account here, then switch it to monthly to pull its open orders into one roll-up. Reverting splits it back out. It is refused while a pack is unsent, or while an open order still has billed crates (Finish it first).',`<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">${addBtn}${searchBox('customers','Search name, code or alias')}</div>`,null,'customers')
+   +`<div class="tablewrap"><table class="stack"><thead><tr><th>Customer</th><th>Aliases typed on /count</th><th class="num">Visits picked on /count</th><th>Billing</th></tr></thead><tbody>${l.map((c,i)=>{const h=(c.history||[])[0];return `<tr class="${rowCls(c)}" style="--i:${Math.min(i,14)}">
+      <td data-label="Customer"><b style="font-weight:600">${esc(c.name)}</b><div class="mono" style="font-size:12px;color:var(--ink-3)">${esc(c.code||'no code')}</div>${c.note?`<div class="meta">${esc(c.note)}</div>`:''}${c.addedAt?`<div class="meta">Added by ${esc(c.addedBy||'Admin')}, ${esc(c.addedAt)}${rmBtn(c)}</div>`:''}${h?`<div class="meta">Changed by ${esc(h.by)}, ${esc(h.when)}</div>`:''}</td>
       <td data-label="Aliases">${(c.aliases||[]).map(a=>`<span class="alias">${esc(a)}</span>`).join('')||'—'}${STATE.adminEnabled&&c.code?` <button class="lbtn" onclick="aliasDialog(${jsq(c.code)})">Edit aliases</button>`:''}</td>
       <td class="num" data-label="Visits">${STATE.orders.filter(o=>o.custCode&&o.custCode===c.code).length}</td>
       <td data-label="Billing"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span class="badge ${c.billing==='monthly'?'s-monthly':'s-neutral'}">${c.billing==='monthly'?'Monthly rolling':'Per order'}</span>${btn(c)}</div></td></tr>`;}).join('')}</tbody></table></div>`
@@ -714,6 +720,58 @@ async function rollConfirm(id,ok){
 }
 
 /* ============ customers (admin key) ============ */
+const CUST_ANIM={shown:false,flash:''};
+/* Add customer: pick a company name already on orders (so NetSuite orders under that exact name are
+   trusted) or type one, plus the NetSuite account code. Starts per order; nothing moves until it is
+   switched to monthly, which this offers straight after. */
+function addCustDialog(){
+  let key='';try{key=sessionStorage.getItem('rrAdminKey')||'';}catch(e){}
+  const names=P.unlistedNames(STATE.orders,STATE.customers).slice(0,300);
+  openDialog(`<h3 id="dTitle">Add a customer</h3>
+    <p class="lead">Adds the account to this list as <b>per order</b>. Nothing moves until you switch it to monthly. Use the name exactly as it comes in from NetSuite, so their sales orders join the monthly card without needing Confirm.</p>
+    <label for="acName">Customer name</label><input class="in" id="acName" list="acNames" style="font-family:var(--sans)" placeholder="Start typing: names already on orders are listed" oninput="addCustPreview()" autocomplete="off">
+    <datalist id="acNames">${names.map(n=>`<option value="${esc(n.name)}">${n.orders} order${n.orders===1?'':'s'} on the app</option>`).join('')}</datalist>
+    <label for="acCode">NetSuite account code</label><input class="in" id="acCode" placeholder="e.g. FP704" oninput="addCustPreview()" autocomplete="off" style="text-transform:uppercase">
+    <label for="acAli">Other names (optional, one per line)</label><textarea class="in" id="acAli" rows="2" style="font-family:var(--sans);width:100%;box-sizing:border-box;resize:vertical" placeholder="e.g. how the rec team types it on the tablet" oninput="addCustPreview()"></textarea>
+    <p class="d-note" id="acPrev" aria-live="polite"></p>
+    <label style="display:flex;gap:8px;align-items:center;margin-top:10px;font-weight:400"><input type="checkbox" id="acMonthly" checked> Switch to monthly rolling next (you see what moves before it happens)</label>
+    <label for="bkBy">Your name</label><input class="in" id="bkBy" value="${esc(adminName())}" style="font-family:var(--sans)">
+    <label for="bkKey">Admin key</label><input class="in" id="bkKey" type="password" value="${esc(key)}" autocomplete="off">
+    <div class="d-actions"><button class="btn quiet" onclick="closeDialog()">Cancel</button><button class="btn" onclick="addCustSave()">Add customer</button></div>`);
+}
+function addCustVals(){
+  const v=id=>(document.getElementById(id)||{}).value||'';
+  return {name:v('acName').trim().replace(/\s+/g,' '),code:P.cleanCode(v('acCode')),aliases:v('acAli').split(/\n+/).map(x=>x.trim().replace(/\s+/g,' ')).filter(Boolean)};
+}
+function addCustPreview(){
+  const out=document.getElementById('acPrev');if(!out)return;const a=addCustVals();
+  if(!a.name&&!a.code){out.textContent='';return;}
+  const bad=P.customerProblem(STATE.customers,a.code,a.name,a.aliases);
+  if(bad){out.textContent=bad;return;}
+  const test=STATE.customers.concat({code:a.code,name:a.name,aliases:a.aliases,billing:'per-order'});
+  const mv=P.movesOnToggle(STATE.orders,test,a.code,'monthly');
+  out.textContent=mv.total?`If switched to monthly, ${plural(mv.total,'open order')} would join the card (${movedText(mv)}).`:'No open orders match this name or code yet. New ones will once it is monthly.';
+}
+async function addCustSave(){
+  const a=addCustVals(),by=document.getElementById('bkBy').value.trim(),key=document.getElementById('bkKey').value,goMonthly=document.getElementById('acMonthly').checked;
+  const bad=P.customerProblem(STATE.customers,a.code,a.name,a.aliases);if(bad){toast(bad);return;}
+  if(!by){toast('Enter your name');return;}
+  const j=await api('/api/customer-add',Object.assign({by},a),{'X-Admin-Key':key});
+  if(j.error){if(/not accepted/i.test(j.error)){try{sessionStorage.removeItem('rrAdminKey');}catch(e){}}toast(j.error);return;}
+  try{sessionStorage.setItem('rrAdminKey',key);localStorage.setItem('recAdmin',by);}catch(e){}
+  CUST_ANIM.flash=j.customer.code;closeDialog();toast(`${j.customer.name} (${j.customer.code}) added, billed per order`);
+  await refresh();if(goMonthly)billingDialog(j.customer.code,'monthly');
+}
+async function removeCust(code){
+  const c=P.findCustomer(STATE.customers,code);if(!c)return;
+  const bad=P.customerRemovable(c,STATE.orders,STATE.rollups);if(bad){toast(bad);return;}
+  let key='';try{key=sessionStorage.getItem('rrAdminKey')||'';}catch(e){}
+  if(!key){key=prompt('Admin key')||'';if(!key)return;}
+  if(!confirm(`Take ${c.name} (${c.code}) off the list? Nothing is linked to it yet, so no order changes.`))return;
+  const j=await api('/api/customer-remove',{code,by:adminName()||'Admin'},{'X-Admin-Key':key});
+  if(j.error){if(/not accepted/i.test(j.error)){try{sessionStorage.removeItem('rrAdminKey');}catch(e){}}toast(j.error);return;}
+  toast(`${c.name} taken off the list`);refresh();
+}
 function billingDialog(code,to){
   const c=P.findCustomer(STATE.customers,code);if(!c)return;
   const mv=P.movesOnToggle(STATE.orders,STATE.customers,code,to),NAME={awaiting:'Awaiting',noso:'No SO yet',counted:'Counted'};
@@ -858,6 +916,10 @@ function downloadSelected(){
 /* ============ what's new ============ */
 /* Newest first. Add an entry here with every release the office will notice. */
 const WHATS_NEW=[
+  {id:'2026-12-03-add-customer',date:'3 December 2026',title:'Add any customer to monthly accounts',points:[
+    'Customers now has an Add customer button (admin key). Pick the name as it comes in from NetSuite, add the account code and any other names the rec team types.',
+    'A new customer starts per order. Leave the tick on and the app then shows what would move and switches it to monthly rolling, the same as Chubb.',
+    'A customer added by mistake can be removed while nothing is linked to it yet.']},
   {id:'2026-11-30-rma-label',date:'30 November 2026',title:'RMA returns are labelled',points:[
     'Some RMA returns were logged on the tablet like a recycling crate, with the RMA number as the paperwork reference (for example Rma16435).',
     'Those orders now carry a red label: RMA return · not a rec count. It shows on every pipeline stage, on the monthly cards and in Details (not in Reports or the classic view).',

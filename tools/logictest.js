@@ -70,6 +70,20 @@ t('alias edit: another account\'s name or alias, too short, or already matched i
   /CNI0222/.test(P.aliasProblem(CM, 'FP704', 'Chubb Fire')) && /CNI0222/.test(P.aliasProblem(CM, 'FP704', 'chubb fire & security limited'))
   && /3 letters/.test(P.aliasProblem(CM, 'FP704', 'ab')) && /already matches/.test(P.aliasProblem(CM, 'FP704', 'Firemark Ltd'))
   && P.aliasProblem(CM, 'FP704', 'Firemark Scrap Warehouse') === null);
+/* ---- Add customer (Customers tab) ---- */
+t('add customer: code required, bad code refused, taken code refused', /account code/.test(P.customerProblem(CS, '', 'Bull Products')) && /letters, numbers/.test(P.customerProblem(CS, 'BU 1!', 'Bull Products'))
+  && /already on the list/.test(P.customerProblem(CS, 'cni0222', 'Bull Products')));
+t('add customer: a name or alias matching another account is refused', /CNI0222/.test(P.customerProblem(CS, 'BULL01', 'Chubb Fire & Security Limited')) && /CNI0222/.test(P.customerProblem(CS, 'BULL01', 'Bull Products', ['chubb']))
+  && /too short/.test(P.customerProblem(CS, 'BULL01', 'Bull Products', ['ab'])) && /same as/.test(P.customerProblem(CS, 'BULL01', 'Bull Products', ['bull products ltd'])));
+t('add customer: a new name and code is fine', P.customerProblem(CS, 'BULL01', 'Bull Products Ltd', ['bull products scrap']) === null);
+const UL = P.unlistedNames([O({ id: 1, cust: 'Bull Products Ltd' }), O({ id: 2, cust: 'BULL PRODUCTS LIMITED', status: 'open' }), O({ id: 3, cust: 'Bull Products Ltd' }), O({ id: 4, cust: 'Chubb Fire and Security Ltd' }), O({ id: 5, cust: 'Unknown' })], CS);
+t('add customer: picker lists names on orders not on the list, grouped, Chubb and Unknown left out', UL.length === 1 && UL[0].name === 'Bull Products Ltd' && UL[0].orders === 3 && UL[0].open === 3);
+const NB = CS.concat({ code: 'BULL01', name: 'Bull Products Ltd', aliases: [], billing: 'monthly' });
+t('add customer: once monthly, its NetSuite SO is trusted and a typed drop-off needs Confirm', P.rollState(O({ cust: 'BULL PRODUCTS LIMITED', source: 'netsuite' }), NB) === 'member'
+  && P.rollState(O({ cust: 'Bull Products Ltd', dropOff: true }), NB) === 'pending');
+const AD = { code: 'BULL01', name: 'Bull Products Ltd', billing: 'per-order', history: [], addedAt: '03/12/2026, 10:00' };
+t('add customer: removable only while nothing depends on it', P.customerRemovable(AD, [], []) === null && !!P.customerRemovable(Object.assign({}, AD, { history: [{ to: 'monthly' }] }), [], [])
+  && !!P.customerRemovable(AD, [O({ custCode: 'BULL01' })], []) && !!P.customerRemovable(AD, [], [{ code: 'BULL01' }]) && !!P.customerRemovable(CS[0], [], []));
 const CR = [{ code: 'FP704', name: 'Firemark Limited', aliases: ['firemark'], billing: 'monthly', aliasLog: [{ alias: 'firemark scrap warehouse', action: 'remove' }] }];
 t('alias edit: an alias removed on Customers is never re-added on boot', P.addAliases(CR) === 0 && CR[0].aliases.length === 1);
 const fmOpen = O({ id: 30, so: 'TFO1C', cust: 'Firemark Scrap Warehouse', source: 'netsuite-tfo', status: 'open', crates: 1 });
@@ -364,6 +378,26 @@ async function e2e() {
     t('not sent: counted on one day in an earlier quarter moves, its Defra row unchanged', u.ok && stg(7) === 'monthly' && defraRows() === rows7);
     t('not sent: order joins the roll-up, its WTN number and the sent date kept on record', u.ok && u.count === 2 && stg(5) === 'monthly' && P.rollState(by(5), st.customers) === 'member'
       && by(5).wtn === 'WTN-2026-0904' && by(5).wtnUnsent[0].was === '22/10/2026');
+    /* ---- Add customer ---- */
+    const add = (body, h) => req(port3, 'POST', '/api/customer-add', Object.assign({ by: 'T' }, body), h);
+    t('add customer: refused without the admin key', (await add({ code: 'GLX01', name: 'Galaxy Fire Ltd' })).status === 403);
+    t('add customer: a name matching another account is refused', (await add({ code: 'GLX01', name: 'Firemark Ltd' }, K)).status === 400);
+    const nOrders = st.orders.length;
+    const ac = (await add({ code: 'glx01', name: '  Galaxy  Fire Ltd ', aliases: ['galaxy fire scrap'] }, K)).json;
+    st = (await req(port3, 'GET', '/api/state')).json;
+    const gx = st.customers.find(c => c.code === 'GLX01');
+    t('add customer: saved per order, code upper-cased, name tidied, alias logged, who and when kept', ac.ok && gx && gx.billing === 'per-order' && gx.name === 'Galaxy Fire Ltd'
+      && gx.aliases.join() === 'galaxy fire scrap' && gx.addedBy === 'T' && !!gx.addedAt && gx.aliasLog[0].action === 'add' && st.orders.length === nOrders);
+    t('add customer: same code twice refused', (await add({ code: 'GLX01', name: 'Galaxy Two' }, K)).status === 400);
+    const gOn = (await req(port3, 'POST', '/api/customer-billing', { code: 'GLX01', billing: 'monthly', by: 'T' }, K)).json;
+    t('add customer: can then be switched to monthly', gOn.ok && (await req(port3, 'GET', '/api/state')).json.customers.find(c => c.code === 'GLX01').billing === 'monthly');
+    t('add customer: tablet picker lists it once monthly', (await req(port3, 'GET', '/api/count-customers')).json.customers.some(c => c.code === 'GLX01'));
+    t('remove customer: refused once it has been monthly', (await req(port3, 'POST', '/api/customer-remove', { code: 'GLX01', by: 'T' }, K)).status === 400);
+    await add({ code: 'OOPS1', name: 'Typo Customer Ltd' }, K);
+    t('remove customer: refused without the admin key', (await req(port3, 'POST', '/api/customer-remove', { code: 'OOPS1', by: 'T' })).status === 403);
+    t('remove customer: one added by mistake comes off, logged', (await req(port3, 'POST', '/api/customer-remove', { code: 'OOPS1', by: 'T' }, K)).json.ok
+      && !(await req(port3, 'GET', '/api/state')).json.customers.some(c => c.code === 'OOPS1'));
+    t('remove customer: a seeded account cannot be removed', (await req(port3, 'POST', '/api/customer-remove', { code: 'FP704', by: 'T' }, K)).status === 400);
   } finally { s3.child.kill(); fs.rmSync(s3.dir, { recursive: true, force: true }); }
 
   /* ---- per-crate billing on one drop-off across two packs ---- */

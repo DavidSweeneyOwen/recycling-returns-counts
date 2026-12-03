@@ -271,6 +271,57 @@
     const other = (customers || []).find(x => x !== c && hits(x));
     return other ? `“${String(alias).trim()}” already matches ${other.name}${other.code ? ' (' + other.code + ')' : ''}` : null;
   }
+  /* ---------- adding a customer (admin key) ----------
+     A new account starts per order, so adding one moves nothing; switching it to monthly does.
+     A code is required: roll-up matching skips accounts without one. Refused when the code is
+     taken, or the name / an alias would also match an account already on the list. */
+  function cleanCode(code) { return String(code || '').trim().toUpperCase(); }
+  function customerProblem(customers, code, name, aliases) {
+    const k = cleanCode(code), n = String(name || '').trim();
+    if (!k) return 'Enter the NetSuite account code';
+    if (!/^[A-Z0-9][A-Z0-9-]{1,19}$/.test(k)) return 'Account code: letters, numbers and dashes only (e.g. FP704)';
+    if (findCustomer(customers, k)) return `${k} is already on the list`;
+    if (norm(n).length < 3 || !companyNorm(n)) return 'Enter the customer name (at least 3 letters)';
+    const names = [n].concat((aliases || []).map(a => String(a || '').trim()).filter(Boolean));
+    const seen = new Set();
+    for (const a of names) {
+      const x = norm(a), cx = companyNorm(a);
+      if (x.length < 3 || !cx) return `“${a}” is too short — type at least 3 letters`;
+      if (seen.has(cx)) return `“${a}” is the same as the name or another alias`;
+      seen.add(cx);
+      if (x === norm(k)) continue;
+      const other = (customers || []).find(c => norm(c.code) === x || norm(c.name) === x || companyNorm(c.name) === cx
+        || (c.aliases || []).some(y => norm(y) === x || companyNorm(y) === cx));
+      if (other) return `“${a}” already matches ${other.name}${other.code ? ' (' + other.code + ')' : ''}`;
+    }
+    return null;
+  }
+  /* Company names on orders that no account on the list matches yet — the picker for Add customer.
+     Grouped the way roll-up matching groups them (case, punctuation, Ltd/Limited ignored). */
+  function unlistedNames(orders, customers) {
+    const taken = new Set();
+    (customers || []).forEach(c => [c.name].concat(c.aliases || []).forEach(x => { const k = companyNorm(x); if (k) taken.add(k); }));
+    const by = new Map();
+    (orders || []).forEach(o => {
+      const raw = String(o.cust || '').trim(), k = companyNorm(raw);
+      if (!k || k === 'unknown' || taken.has(k)) return;
+      const g = by.get(k) || { name: raw, orders: 0, open: 0, last: '', names: {} };
+      g.orders++; if (!o.rollVoidAt && !o.invoicedAt && !o.wtnSentAt && !o.rollupId) g.open++;
+      if (String(o.date || '') > g.last) g.last = String(o.date || '');
+      g.names[raw] = (g.names[raw] || 0) + 1;
+      by.set(k, g);
+    });
+    return [...by.values()].map(g => ({ name: Object.entries(g.names).sort((a, b) => b[1] - a[1])[0][0], orders: g.orders, open: g.open, last: g.last }))
+      .sort((a, b) => b.orders - a.orders || a.name.localeCompare(b.name));
+  }
+  /* A customer added on the Customers tab can be taken off again only while nothing depends on it. */
+  function customerRemovable(c, orders, rollups) {
+    if (!c || !c.addedAt) return 'Only customers added on this screen can be removed';
+    if (c.billing === 'monthly' || (c.history || []).length) return 'It has been on monthly rolling, so it stays on the list for the record';
+    if ((rollups || []).some(r => r.code === c.code)) return 'It has a season WTN, so it stays on the list';
+    if ((orders || []).some(o => o.custCode === c.code || o.rollCode === c.code || o.rollConfirmCode === c.code || o.rollRejectCode === c.code)) return 'Orders are linked to it, so it stays on the list';
+    return null;
+  }
   /* What changing one account's aliases would move on or off its roll-up, by stage. */
   function aliasMoves(orders, customers, code, aliases, now) {
     const after = (customers || []).map(c => c.code === code ? Object.assign({}, c, { aliases }) : c);
@@ -305,5 +356,5 @@
 
   return { AGED_DAYS, STAGES, isPlaceholder, noSo, ageDays, isAged, norm, findCustomer, matchTyped, suggest,
     classifyDropoff, seedCustomers, addAliases, companyNorm, rollMatch, rollState, stageOf, rollupStage, openRollup,
-    movesOnToggle, aliasProblem, aliasMoves, sentOffRoll, ukIso, quarterOf, monthlySince, countedCrates, orderUnits, entryPack, unbilled, billedOn, hasBilled, isExt, extDone, lastExtBill, partBilled, crateBilled, entriesCrates, entriesUnits, defraOrders, adminCheck, rmaRef };
+    movesOnToggle, aliasProblem, aliasMoves, cleanCode, customerProblem, unlistedNames, customerRemovable, sentOffRoll, ukIso, quarterOf, monthlySince, countedCrates, orderUnits, entryPack, unbilled, billedOn, hasBilled, isExt, extDone, lastExtBill, partBilled, crateBilled, entriesCrates, entriesUnits, defraOrders, adminCheck, rmaRef };
 });

@@ -1690,6 +1690,35 @@ const server = http.createServer((req, res) => {
     saveDb(); json(res, 200, { ok: true, code: c.code, billing: to, split, moved });
   })) return;
 
+  /* Add a customer to the billing list (admin key). It starts per order, so nothing moves until
+     it is switched to monthly with the button above. Logged on the record (addedBy / addedAt). */
+  if (post('/api/customer-add', b => {
+    const chk = admin();
+    if (!chk.ok) return json(res, chk.status, { error: chk.error });
+    const aliases = (Array.isArray(b.aliases) ? b.aliases : []).map(a => String(a || '').trim().replace(/\s+/g, ' ')).filter(Boolean).slice(0, 10);
+    const name = String(b.name || '').trim().replace(/\s+/g, ' '), code = Pipeline.cleanCode(b.code);
+    const bad = Pipeline.customerProblem(db.customers, code, name, aliases);
+    if (bad) return json(res, 400, { error: bad });
+    const by = String(b.by || '').trim() || 'Admin', when = nowStamp();
+    const c = { code, name, aliases, billing: 'per-order', history: [], note: '', addedBy: by, addedAt: when,
+      aliasLog: aliases.map(alias => ({ alias, action: 'add', by, when })) };
+    db.customers.push(c);
+    saveDb(); json(res, 200, { ok: true, customer: c });
+  })) return;
+
+  /* Take off a customer added by mistake (admin key) — only while nothing depends on it. */
+  if (post('/api/customer-remove', b => {
+    const chk = admin();
+    if (!chk.ok) return json(res, chk.status, { error: chk.error });
+    const c = Pipeline.findCustomer(db.customers, b.code);
+    if (!c) return json(res, 404, { error: 'Customer not found' });
+    const bad = Pipeline.customerRemovable(c, db.orders, db.rollups);
+    if (bad) return json(res, 400, { error: bad });
+    db.customers = db.customers.filter(x => x !== c);
+    (db.customerLog = db.customerLog || []).push({ action: 'remove', code: c.code, name: c.name, by: String(b.by || '').trim() || 'Admin', when: nowStamp() });
+    saveDb(); json(res, 200, { ok: true, code: c.code });
+  })) return;
+
   /* Aliases (admin key). An alias only widens 'needs Confirm' matching, so what it catches waits
      for Rec Admin to confirm. Every add and remove is logged on the customer record. */
   if (post('/api/customer-alias', b => {

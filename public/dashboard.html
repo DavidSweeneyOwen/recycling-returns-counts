@@ -315,6 +315,9 @@ table.rep th.n{font-family:var(--sans)}
 .news-list .new{display:inline-block;margin-left:6px;font-size:11px;font-weight:700;color:var(--red-ink);background:var(--red-soft);border-radius:4px;padding:1px 6px}
 .badge.rma{background:var(--red-soft);color:var(--red-ink);font-weight:600}
 @keyframes newsUp{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+tr.row-in{animation:newsUp .32s var(--ease) both;animation-delay:calc(var(--i,0)*35ms)}
+tr.row-flash>td{animation:rowFlash 1.6s var(--ease) both}
+@keyframes rowFlash{0%,30%{background:var(--red-soft)}100%{background:transparent}}
 .dialog h3{font-family:var(--display);font-size:22px;font-weight:800;letter-spacing:-.01em}
 .dialog .lead{color:var(--ink-2);margin-top:6px;text-align:left;line-height:1.45}
 .dl{display:grid;grid-template-columns:130px 1fr;gap:8px 16px;margin:18px 0;font-size:14px}
