@@ -1695,7 +1695,7 @@ const server = http.createServer((req, res) => {
   if (post('/api/customer-add', b => {
     const chk = admin();
     if (!chk.ok) return json(res, chk.status, { error: chk.error });
-    const aliases = (Array.isArray(b.aliases) ? b.aliases : []).map(a => String(a || '').trim().replace(/\s+/g, ' ')).filter(Boolean).slice(0, 10);
+    const aliases = (Array.isArray(b.aliases) ? b.aliases : []).map(a => String(a || '').trim().replace(/\s+/g, ' ')).filter(Boolean);
     const name = String(b.name || '').trim().replace(/\s+/g, ' '), code = Pipeline.cleanCode(b.code);
     const bad = Pipeline.customerProblem(db.customers, code, name, aliases);
     if (bad) return json(res, 400, { error: bad });

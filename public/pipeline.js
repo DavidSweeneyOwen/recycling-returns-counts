@@ -282,6 +282,13 @@
     if (!/^[A-Z0-9][A-Z0-9-]{1,19}$/.test(k)) return 'Account code: letters, numbers and dashes only (e.g. FP704)';
     if (findCustomer(customers, k)) return `${k} is already on the list`;
     if (norm(n).length < 3 || !companyNorm(n)) return 'Enter the customer name (at least 3 letters)';
+    if (n.length > 120) return 'Customer name is too long (120 characters at most)';
+    if ((aliases || []).filter(a => String(a || '').trim()).length > 10) return 'Ten other names at most';
+    /* The code matches orders too (rollMatch trusts a NetSuite order whose name equals a code), so it
+       must not be another account's name or alias either. */
+    const nk = norm(k), owner = (customers || []).find(c => norm(c.name) === nk || companyNorm(c.name) === nk
+      || (c.aliases || []).some(y => norm(y) === nk || companyNorm(y) === nk));
+    if (owner) return `Code ${k} is a name of ${owner.name}${owner.code ? ' (' + owner.code + ')' : ''} — use the NetSuite account code`;
     const names = [n].concat((aliases || []).map(a => String(a || '').trim()).filter(Boolean));
     const seen = new Set();
     for (const a of names) {
@@ -289,7 +296,6 @@
       if (x.length < 3 || !cx) return `“${a}” is too short — type at least 3 letters`;
       if (seen.has(cx)) return `“${a}” is the same as the name or another alias`;
       seen.add(cx);
-      if (x === norm(k)) continue;
       const other = (customers || []).find(c => norm(c.code) === x || norm(c.name) === x || companyNorm(c.name) === cx
         || (c.aliases || []).some(y => norm(y) === x || companyNorm(y) === cx));
       if (other) return `“${a}” already matches ${other.name}${other.code ? ' (' + other.code + ')' : ''}`;

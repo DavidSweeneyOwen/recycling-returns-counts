@@ -75,6 +75,8 @@ t('add customer: code required, bad code refused, taken code refused', /account 
   && /already on the list/.test(P.customerProblem(CS, 'cni0222', 'Bull Products')));
 t('add customer: a name or alias matching another account is refused', /CNI0222/.test(P.customerProblem(CS, 'BULL01', 'Chubb Fire & Security Limited')) && /CNI0222/.test(P.customerProblem(CS, 'BULL01', 'Bull Products', ['chubb']))
   && /too short/.test(P.customerProblem(CS, 'BULL01', 'Bull Products', ['ab'])) && /same as/.test(P.customerProblem(CS, 'BULL01', 'Bull Products', ['bull products ltd'])));
+t('add customer: a code that is another account name or alias is refused (it would match their orders)', /CNI0222/.test(P.customerProblem(CS, 'CHUBB', 'Acme Widgets')) && /CNI0222/.test(P.customerProblem(CS, 'chubb-fire', 'Acme Widgets')));
+t('add customer: more than ten other names, or a very long name, refused', /Ten/.test(P.customerProblem(CS, 'BULL01', 'Bull Products', Array.from({ length: 11 }, (_, i) => 'bull alias ' + i))) && /too long/.test(P.customerProblem(CS, 'BULL01', 'B'.repeat(121))));
 t('add customer: a new name and code is fine', P.customerProblem(CS, 'BULL01', 'Bull Products Ltd', ['bull products scrap']) === null);
 const UL = P.unlistedNames([O({ id: 1, cust: 'Bull Products Ltd' }), O({ id: 2, cust: 'BULL PRODUCTS LIMITED', status: 'open' }), O({ id: 3, cust: 'Bull Products Ltd' }), O({ id: 4, cust: 'Chubb Fire and Security Ltd' }), O({ id: 5, cust: 'Unknown' })], CS);
 t('add customer: picker lists names on orders not on the list, grouped, Chubb and Unknown left out', UL.length === 1 && UL[0].name === 'Bull Products Ltd' && UL[0].orders === 3 && UL[0].open === 3);

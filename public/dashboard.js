@@ -918,7 +918,7 @@ function downloadSelected(){
 const WHATS_NEW=[
   {id:'2026-12-03-add-customer',date:'3 December 2026',title:'Add any customer to monthly accounts',points:[
     'Customers now has an Add customer button (admin key). Pick the name as it comes in from NetSuite, add the account code and any other names the rec team types.',
-    'A new customer starts per order. Leave the tick on and the app then shows what would move and switches it to monthly rolling, the same as Chubb.',
+    'A new customer starts per order. Leave the tick on to see what would move, then confirm the switch to monthly rolling, the same as Chubb.',
     'A customer added by mistake can be removed while nothing is linked to it yet.']},
   {id:'2026-11-30-rma-label',date:'30 November 2026',title:'RMA returns are labelled',points:[
     'Some RMA returns were logged on the tablet like a recycling crate, with the RMA number as the paperwork reference (for example Rma16435).',
