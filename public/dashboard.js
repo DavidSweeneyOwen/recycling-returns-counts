@@ -427,16 +427,19 @@ const VIEWS={
        +`${photoLinks(o)}${mm}<button class="lbtn" onclick="noSoExpected(${o.id})" title="This customer only ever drops off — take it off this queue and remember them">No SO expected</button><button class="lbtn" onclick="custDialog(${o.id})" title="Fix the name typed on the tablet, e.g. Ch for Chubb">Change customer</button><button class="lbtn" onclick="clearDialog(${o.id})" title="Never to be billed — RMA return, came back by mistake, duplicate. A reason is required.">Take off</button>${detailsBtn(o)}<button class="btn primary" onclick="attachSo(${o.id},'nosoSo${o.id}')">Link SO</button>`,
        {pick:'noso',age:agePill(P.ageDays(o.date))}),o);
    },empty('Every drop-off is matched to an SO','Counted drop-offs without an SO sit here until the real number is attached.'))
-   +clearedTable(anim);
+   +clearedTable(anim,'noso');
  },
  counted(){
   const all=B.counted.slice().sort(byDate),l=all.filter(o=>matches(o,Q.counted));
+  const anim=!CNT_ANIM.shown,flash=NOSO_ANIM.flash;CNT_ANIM.shown=true;let i=0;
+  const motion=(html,o)=>html.replace('<article class="card ',`<article style="--i:${Math.min(i++,12)}" class="card ${anim?'card-in ':''}${flash===o.id?'card-flash ':''}`);
   return head('s-counted','Counted',`<b>${all.filter(o=>lastCountDate(o)===todayUK()).length} completed today</b> · ${plural(all.filter(o=>o.co2>0&&!o.creditAt).length,'CO2 credit')} due · oldest ${plural(oldest(all,o=>P.ageDays(o.date)),'day')}`,
     'Fully counted. Check the WTN, send it to the customer yourself, then Mark WTN sent.',searchBox('counted','Search SO, customer or WTN'),[all.length,'orders ready for the WTN'],'stage-counted')
-   +grid(l,o=>card(o,'counted',
+   +grid(l,o=>motion(card(o,'counted',
       (P.isPlaceholder(o.so)?`<div class="field"><label for="cntSo${o.id}">No SO — attach one</label><input class="in" id="cntSo${o.id}" placeholder="SO / TFO no." onkeydown="if(event.key==='Enter')attachSo(${o.id},'cntSo${o.id}')"></div>`:'')
-      +`<a class="btn quiet sm" href="/wtn/${o.id}" target="_blank">View WTN</a>${creditBox(o)}${photoLinks(o)}${undoBtn(o)}${detailsBtn(o)}<button class="btn primary" onclick="mark(${o.id},'wtnSent',true)">Mark WTN sent</button>`,
-      {age:agePill(P.ageDays(o.date))}),empty('Nothing waiting for a WTN','Collections land here when the final crate is counted.'));
+      +`<a class="btn quiet sm" href="/wtn/${o.id}" target="_blank">View WTN</a>${creditBox(o)}${photoLinks(o)}${undoBtn(o)}${P.canTakeOff(o,STATE.customers)?`<button class="lbtn" onclick="clearDialog(${o.id})" title="Never to be billed — RMA return, came back by mistake, duplicate. A reason is required.">Take off</button>`:''}${detailsBtn(o)}<button class="btn primary" onclick="mark(${o.id},'wtnSent',true)">Mark WTN sent</button>`,
+      {age:agePill(P.ageDays(o.date))}),o),empty('Nothing waiting for a WTN','Collections land here when the final crate is counted.'))
+   +clearedTable(anim,'counted')+(NOSO_ANIM.flash=0,'');
  },
  wtn(){
   const all=B.wtn.slice().sort((a,b)=>daysSinceUK(b.wtnSentAt)-daysSinceUK(a.wtnSentAt)),l=all.filter(o=>matches(o,Q.wtn));
@@ -921,15 +924,15 @@ function downloadSelected(){
 /* ============ what's new ============ */
 /* Newest first. Add an entry here with every release the office will notice. */
 /* ============ No SO yet tidy (17/12/2026): Take off with a reason, Put back, Change customer ============ */
-const NOSO_ANIM={shown:false,flash:0,flashCleared:0};
+const NOSO_ANIM={shown:false,flash:0,flashCleared:0},CNT_ANIM={shown:false};
 /* Taken off No SO yet, newest first: reason, who, when, and Put back. Rows slide up the first time drawn. */
-function clearedTable(anim){
+function clearedTable(anim,qk){
   const all=B.cleared.slice().sort((a,b)=>String(dmy(String(b.nosoClear.when).split(',')[0])||'').localeCompare(String(dmy(String(a.nosoClear.when).split(',')[0])||''))||b.id-a.id);
-  const l=all.filter(o=>matches(o,Q.noso)||(o.nosoClear.reason+' '+o.nosoClear.note).toLowerCase().includes(String(Q.noso||'').toLowerCase()));
+  const l=all.filter(o=>matches(o,Q[qk])||(o.nosoClear.reason+' '+o.nosoClear.note).toLowerCase().includes(String(Q[qk]||'').toLowerCase()));
   if(!all.length)return '';
   const fl=NOSO_ANIM.flashCleared;NOSO_ANIM.flashCleared=0;
   const shown=SHOW_ALL?l:l.slice(0,PAGE);
-  return `<section class="cleared"><h2 class="sec-h">Taken off No SO yet <span class="meta">${plural(all.length,'drop-off')} · not billed · crates stay in the Defra export</span></h2>
+  return `<section class="cleared"><h2 class="sec-h">Taken off — not billed <span class="meta">${plural(all.length,'drop-off')} · not billed · crates stay in the Defra export</span></h2>
     ${l.length?`<div class="tablewrap"><table class="stack"><thead><tr><th>Drop-off</th><th>Customer</th><th>Crates · units</th><th>Reason</th><th>Taken off</th><th></th></tr></thead><tbody>${shown.map((o,i)=>`<tr class="${anim?'row-in':''} ${fl===o.id?'row-flash':''}" style="--i:${Math.min(i,12)}">
       <td data-label="Drop-off"><div class="refcell"><span class="mono">${esc(o.so)}</span>${rmaBadge(o)}${o.claimedRef?`<span class="meta">Paperwork ${esc(o.claimedRef)}</span>`:''}</div></td><td data-label="Customer">${esc(o.cust)}</td>
       <td data-label="Crates · units">${o.counted} · ${units(o)}</td>
@@ -942,8 +945,8 @@ function clearedTable(anim){
 function clearDialog(id){
   const o=STATE.orders.find(x=>x.id===id);if(!o)return;
   const pre=P.rmaRef(o)?P.CLEAR_REASONS[0]:'';
-  openDialog(`<h3 id="dTitle">Take ${esc(o.so)} off No SO yet</h3>
-    <p class="lead">${esc(o.cust)} · ${plural(o.counted,'crate')}, ${plural(units(o),'unit')}. It will not be billed. Nothing is deleted: it moves to <b>Taken off</b> at the bottom of this page, where Put back undoes it. The crates stay in the Defra export, because they were received.</p>
+  openDialog(`<h3 id="dTitle">Take ${esc(o.so)} off</h3>
+    <p class="lead">${esc(o.cust)} · ${plural(o.counted,'crate')}, ${plural(units(o),'unit')}. It will not be billed. Nothing is deleted: it moves to <b>Taken off</b> at the bottom of No SO yet and Counted, where Put back undoes it. The crates stay in the Defra export, because they were received.</p>
     <fieldset class="reasons" style="border:0;padding:0;margin:8px 0 0"><legend style="font-weight:600;margin-bottom:6px">Reason</legend>
     ${P.CLEAR_REASONS.map((r,i)=>`<label style="display:flex;gap:8px;align-items:center;font-weight:400;margin:4px 0"><input type="radio" name="clrWhy" value="${esc(r)}" ${r===pre?'checked':''}> ${esc(r)}</label>`).join('')}</fieldset>
     <label for="clrNote">Note (required for Other)</label><textarea class="in" id="clrNote" rows="2" maxlength="300" style="font-family:var(--sans);width:100%;box-sizing:border-box;resize:vertical" placeholder="e.g. RMA number, which drop-off it duplicates, who confirmed it"></textarea>
@@ -959,11 +962,11 @@ async function clearSave(id){
   if(!by)return err('Enter your name.');
   try{localStorage.setItem('recAdmin',by);}catch(e){}
   const j=await api('/api/noso-clear',{orderId:id,reason:r.value,note,by});if(j.error)return err(j.error);
-  closeDialog();NOSO_ANIM.flashCleared=id;toast(`${j.so} taken off No SO yet — not billed`);refresh();
+  closeDialog();NOSO_ANIM.flashCleared=id;toast(`${j.so} taken off — not billed`);refresh();
 }
 async function unclearNoso(id){
   const o=STATE.orders.find(x=>x.id===id);
-  if(!confirm(`Put ${o?o.so:'this drop-off'} back on No SO yet?`))return;
+  if(!confirm(`Put ${o?o.so:'this drop-off'} back? It returns to ${o&&o.nosoClear.from==='counted'?'Counted':'No SO yet'}.`))return;
   const j=await api('/api/noso-unclear',{orderId:id,by:adminName()});if(j.error){toast(j.error);return;}
   NOSO_ANIM.flash=id;toast(`${j.so} put back — now on ${STAGE_NAME[j.stage]||j.stage}`);refresh();
 }
@@ -995,6 +998,10 @@ async function custSave(id){
   toast(c?`${j.so} is now ${j.cust} — on the ${c.name} card to Confirm`:`${j.so} is now ${j.cust}`);refresh();
 }
 const WHATS_NEW=[
+  {id:'2026-12-17-take-off-counted',date:'17 December 2026',title:'Take off now works on Counted drop-offs too',points:[
+    'Drop-offs on Counted (for example an RMA return logged as a count) now have a Take off button, the same as No SO yet. A reason is required.',
+    'NetSuite sales orders on Counted do not get the button: close those in NetSuite.',
+    'Everything taken off is listed at the bottom of both No SO yet and Counted. Put back returns it to where it came from.']},
   {id:'2026-12-17-noso-tidy',date:'17 December 2026',title:'Tidy No SO yet: Take off with a reason, Change customer',points:[
     'Take off: for a drop-off that should never be billed (an RMA return, something that came back by mistake, a duplicate, or one you can\'t trace). Pick a reason; Other needs a note. Nothing is deleted.',
     'Taken-off drop-offs are listed at the bottom of No SO yet with the reason, who and when. Put back undoes it.',
@@ -1049,7 +1056,7 @@ document.addEventListener('keydown',e=>{
   /* "/" jumps to the search box on a stage. */
   if(e.key==='/'&&!open&&!/INPUT|TEXTAREA|SELECT/.test((document.activeElement||{}).tagName||'')){const s=document.querySelector('.search');if(s){e.preventDefault();s.focus();}}
 });
-const STAGE_NAME={awaiting:'Awaiting count',noso:'No SO yet',counted:'Counted',wtn:'WTN sent',processed:'Processed on NetSuite',archive:'Archive',monthly:'Monthly roll-up',rolled:'On a season WTN',cleared:'Taken off No SO yet',removed:'Removed from a roll-up'};
+const STAGE_NAME={awaiting:'Awaiting count',noso:'No SO yet',counted:'Counted',wtn:'WTN sent',processed:'Processed on NetSuite',archive:'Archive',monthly:'Monthly roll-up',rolled:'On a season WTN',cleared:'Taken off',removed:'Removed from a roll-up'};
 function openDetails(id){
   const o=STATE.orders.find(x=>x.id===id);if(!o)return;
   openDialog(`<h3 id="dTitle">${esc(o.so)} — ${esc(o.cust)}</h3>

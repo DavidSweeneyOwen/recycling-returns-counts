@@ -1622,14 +1622,15 @@ const server = http.createServer((req, res) => {
   if (post('/api/noso-clear', b => {
     const o = db.orders.find(x => x.id === Number(b.orderId));
     if (!o) return json(res, 404, { error: 'Order not found' });
-    if (Pipeline.stageOf(o, undefined, db.customers) !== 'noso') return json(res, 400, { error: `${o.so} is not on No SO yet` });
+    if (!Pipeline.canTakeOff(o, db.customers)) return json(res, 400, { error: `${o.so} can only be taken off from No SO yet, or from Counted if it is a drop-off` });
     if (rollGuard(res, [o])) return;
+    const from = Pipeline.stageOf(o, undefined, db.customers);
     const reason = String(b.reason || '').trim(), note = String(b.note || '').trim().replace(/\s+/g, ' ').slice(0, 300);
     if (!Pipeline.CLEAR_REASONS.includes(reason)) return json(res, 400, { error: 'Pick a reason' });
     if (reason === 'Other' && note.length < 3) return json(res, 400, { error: 'Say why in the note' });
     const by = String(b.by || '').trim() || 'Rec admin', when = nowStamp();
-    o.nosoClear = { reason, note, by, when };
-    (o.nosoClearLog = o.nosoClearLog || []).push({ action: 'off', reason, note, by, when });
+    o.nosoClear = { reason, note, by, when, from };
+    (o.nosoClearLog = o.nosoClearLog || []).push({ action: 'off', reason, note, by, when, from });
     saveDb(); json(res, 200, { ok: true, so: o.so });
   })) return;
   if (post('/api/noso-unclear', b => {

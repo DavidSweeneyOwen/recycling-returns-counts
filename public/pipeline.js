@@ -134,6 +134,12 @@
      Not billed anywhere and frozen until Put back, but the crates were physically received, so
      they stay in the Defra receipt-of-waste export. Logged on the order, never deleted. */
   function isCleared(o) { return !!(o && o.nosoClear); }
+  /* Take off is offered on No SO yet, and on Counted for drop-offs only (a NetSuite SO is closed in
+     NetSuite). Nothing once a WTN is marked sent or it is billed. */
+  function canTakeOff(o, customers, now) {
+    const st = stageOf(o, now, customers);
+    return st === 'noso' || (st === 'counted' && (!!o.dropOff || isPlaceholder(o.so)));
+  }
   const CLEAR_REASONS = ['RMA return — not a rec count', 'Came back by mistake — not ours to scrap', 'Duplicate of another drop-off', 'Can\'t trace the customer', 'Other'];
   function rollMatch(o, customers, now) {
     if (!o || o.rollVoidAt || o.nosoClear || o.rollupId || o.invoicedAt || o.wtnSentAt) return null;
@@ -366,7 +372,7 @@
     return same ? { ok: true } : { ok: false, status: 403, error: 'Admin key not accepted' };
   }
 
-  return { AGED_DAYS, STAGES, isCleared, CLEAR_REASONS, isPlaceholder, noSo, ageDays, isAged, norm, findCustomer, matchTyped, suggest,
+  return { AGED_DAYS, STAGES, isCleared, canTakeOff, CLEAR_REASONS, isPlaceholder, noSo, ageDays, isAged, norm, findCustomer, matchTyped, suggest,
     classifyDropoff, seedCustomers, addAliases, companyNorm, rollMatch, rollState, stageOf, rollupStage, openRollup,
     movesOnToggle, aliasProblem, aliasMoves, cleanCode, customerProblem, unlistedNames, customerRemovable, sentOffRoll, ukIso, quarterOf, monthlySince, countedCrates, orderUnits, entryPack, unbilled, billedOn, hasBilled, isExt, extDone, lastExtBill, partBilled, crateBilled, entriesCrates, entriesUnits, defraOrders, adminCheck, rmaRef };
 });

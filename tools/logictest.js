@@ -459,6 +459,9 @@ async function e2e() {
       nd(1, 'Ch'), nd(2, 'Unknown — see photo', { claimedRef: 'Rma16870' }), nd(3, 'No so number'), nd(4, 'Kiowa Limited'), nd(5, 'Ch'),
       nd(6, 'Ch', { rollConfirmedAt: '01/12/2026', rollConfirmCode: 'CNI0222' }),
       nd(7, 'Chub', { so: 'MANUAL-77', dropOff: false, source: 'manual' }),
+      nd(9, 'Unknown — see photo', { claimedRef: 'Rma16471', noSoExpected: '01/11/2026' }),
+      nd(10, 'Kiowa Limited', { so: 'SO870001C', dropOff: false, source: 'netsuite' }),
+      nd(11, 'Unknown — see photo', { noSoExpected: '01/11/2026', wtnSentAt: '02/11/2026' }),
       nd(8, 'Ch', { counts: [{ crateFrom: 1, crateTo: 1, by: 'T', when: '29/09/2026, 10:00', lines: [{ p: 'Water 6L', q: 2 }] }, { crateFrom: 2, crateTo: 2, by: 'T', when: '03/12/2026, 10:00', lines: [{ p: 'Water 6L', q: 3 }] }], crates: 2 }) ] });
     try {
       const st = async () => (await req(portN, 'GET', '/api/state')).json;
@@ -495,6 +498,12 @@ async function e2e() {
       t('change customer: a MANUAL- order renamed to the exact account name still needs Confirm', (await req(portN, 'POST', '/api/noso-customer', { orderId: 7, cust: 'Chubb Fire and Security Ltd', by: 'S' })).json.ok
         && P.rollState((await st()).orders.find(x => x.id === 7), (await st()).customers) === 'pending');
       t('change customer: refused when it would change an earlier-quarter Defra row', (await req(portN, 'POST', '/api/noso-customer', { orderId: 8, cust: 'Chubb', by: 'S' })).status === 400);
+      t('take off on Counted: a drop-off (RMA logged as a count) comes off, remembers it came from Counted', (await stage(9)) === 'counted'
+        && (await req(portN, 'POST', '/api/noso-clear', { orderId: 9, reason: P.CLEAR_REASONS[0], by: 'S' })).json.ok && (await stage(9)) === 'cleared'
+        && (await st()).orders.find(x => x.id === 9).nosoClear.from === 'counted');
+      t('take off on Counted: put back returns it to Counted', (await req(portN, 'POST', '/api/noso-unclear', { orderId: 9, by: 'S' })).json.ok && (await stage(9)) === 'counted');
+      t('take off on Counted: a NetSuite SO is refused', (await stage(10)) === 'counted' && (await req(portN, 'POST', '/api/noso-clear', { orderId: 10, reason: P.CLEAR_REASONS[0], by: 'S' })).status === 400);
+      t('take off: refused once the WTN is marked sent', (await stage(11)) === 'wtn' && (await req(portN, 'POST', '/api/noso-clear', { orderId: 11, reason: P.CLEAR_REASONS[0], by: 'S' })).status === 400);
       t('change customer: blank name refused', (await req(portN, 'POST', '/api/noso-customer', { orderId: 4, cust: ' ', by: 'S' })).status === 400);
     } finally { sN.child.kill(); fs.rmSync(sN.dir, { recursive: true, force: true }); }
   }
