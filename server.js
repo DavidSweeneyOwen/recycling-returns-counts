@@ -554,6 +554,7 @@ function addCount(orderId, by, lines, crates, photoId, extraPhotos, note) {
   if (!o) return { error: 'Order not found' };
   if (o.status !== 'open') return { error: 'Order already completed' };
   if (o.rollVoidAt) return { error: `${o.so} was removed by the office (${o.rollVoidBy || 'Rec admin'}, ${o.rollVoidAt}), so this crate was not saved. Start a new drop-off for it and tell the office.` };
+  if (o.nosoClear) return { error: `${o.so} was taken off by the office, so this crate was not saved. Start a new drop-off for it and tell the office.` };
   if (!by || !lines || !lines.length) return { error: 'Missing counter name or counts' };
   const already = countedCrates(o);
   const remaining = o.crates - already;
@@ -719,6 +720,8 @@ function rollGuard(res, orders, opts) {
      moved to or from it, or marked, or its crates would be billed nowhere (30/11/2026). */
   const gone = (orders || []).find(x => x && x.rollVoidAt);
   if (gone) { json(res, 409, { error: `${gone.so} was removed from the monthly roll-up (${gone.rollVoidBy || 'Rec admin'}, ${gone.rollVoidAt}) — it cannot be changed` }); return true; }
+  const off = (orders || []).find(x => x && x.nosoClear);
+  if (off) { json(res, 409, { error: `${off.so} was taken off No SO yet (${off.nosoClear.by}, ${off.nosoClear.when}) — Put it back first` }); return true; }
   const o = (orders || []).find(x => x && (opts && opts.allowOpen ? (!!x.rollupId || Pipeline.hasBilled(x)) : rollLocked(x)));
   if (!o) return false;
   const m = Pipeline.rollMatch(o, db.customers);
@@ -906,7 +909,7 @@ const server = http.createServer((req, res) => {
            whatever number was on it either way, and the office resolves it from the
            No SO Yet tab (same place a drop-off gets its real SO attached). */
         if (!o) return json(res, 200, { error: `No collection found for ${so} — check the number on the paperwork`, tried: so });
-        if (o.rollVoidAt) return json(res, 200, { error: `${so} was removed by the office — start a new drop-off and tell the office`, tried: so, knownCust: o.cust });
+        if (o.rollVoidAt || o.nosoClear) return json(res, 200, { error: `${so} was removed by the office — start a new drop-off and tell the office`, tried: so, knownCust: o.cust });
         if (o.status === 'done') return json(res, 200, { error: `${so} is already fully counted (${o.crates} of ${o.crates} crates)`, tried: so, knownCust: o.cust });
         json(res, 200, { ok: true, order: { id: o.id, so: o.so, cust: o.cust, date: o.date, by: o.by, crates: o.crates, counted: countedCrates(o) } });
       } catch (e) { json(res, 400, { error: 'Bad request' }); }
@@ -1111,7 +1114,7 @@ const server = http.createServer((req, res) => {
         if (rollGuard(res, [target])) return;
         const key = String(target.cust || '').trim().toLowerCase();
         if (!key) return json(res, 400, { error: 'That collection has no customer name to group on' });
-        const group = db.orders.filter(o => !rollLocked(o) && !o.rollVoidAt && o.dropOff && o.status === 'open' && !o.wtn
+        const group = db.orders.filter(o => !rollLocked(o) && !o.rollVoidAt && !o.nosoClear && o.dropOff && o.status === 'open' && !o.wtn
           && String(o.cust || '').trim().toLowerCase() === key);
         if (group.length < 2) return json(res, 400, { error: 'Nothing to merge — only one open drop-off for this customer' });
         group.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || a.id - b.id);
@@ -1209,7 +1212,7 @@ const server = http.createServer((req, res) => {
         const month = String(target.date || '').slice(0, 7);
         if (!/^\d{4}-\d{2}$/.test(month)) return json(res, 400, { error: 'That collection has no usable date' });
 
-        const group = db.orders.filter(o => !rollLocked(o) && !o.rollVoidAt && !o.invoicedAt
+        const group = db.orders.filter(o => !rollLocked(o) && !o.rollVoidAt && !o.nosoClear && !o.invoicedAt
           && String(o.date || '').slice(0, 7) === month
           && sameMonthlyAccount(o.cust, acct));
         if (group.length < 2) return json(res, 400, { error: `Only one ${acct.name} collection in ${month} — nothing to consolidate` });
@@ -1609,6 +1612,52 @@ const server = http.createServer((req, res) => {
     (o.rollPutBack = o.rollPutBack || []).push({ rollVoidAt: o.rollVoidAt, rollVoidBy: o.rollVoidBy || null, putBackAt: nowStamp(), putBackBy: by });
     delete o.rollVoidAt; delete o.rollVoidBy; delete o.rollVoidWhy;
     saveDb(); json(res, 200, { ok: true, so: o.so });
+  })) return;
+  /* ---- No SO yet tidy (17/12/2026) ----
+     Take off: a drop-off on No SO yet that should never be billed (RMA return, came back by
+     mistake, duplicate, untraceable). A reason is required; nothing is billed or deleted, the
+     order is frozen, and its crates stay in the Defra export because they were received.
+     Put back undoes it. Both are logged on the order in nosoClearLog. */
+  if (post('/api/noso-clear', b => {
+    const o = db.orders.find(x => x.id === Number(b.orderId));
+    if (!o) return json(res, 404, { error: 'Order not found' });
+    if (Pipeline.stageOf(o, undefined, db.customers) !== 'noso') return json(res, 400, { error: `${o.so} is not on No SO yet` });
+    if (rollGuard(res, [o])) return;
+    const reason = String(b.reason || '').trim(), note = String(b.note || '').trim().replace(/\s+/g, ' ').slice(0, 300);
+    if (!Pipeline.CLEAR_REASONS.includes(reason)) return json(res, 400, { error: 'Pick a reason' });
+    if (reason === 'Other' && note.length < 3) return json(res, 400, { error: 'Say why in the note' });
+    const by = String(b.by || '').trim() || 'Rec admin', when = nowStamp();
+    o.nosoClear = { reason, note, by, when };
+    (o.nosoClearLog = o.nosoClearLog || []).push({ action: 'off', reason, note, by, when });
+    saveDb(); json(res, 200, { ok: true, so: o.so });
+  })) return;
+  if (post('/api/noso-unclear', b => {
+    const o = db.orders.find(x => x.id === Number(b.orderId));
+    if (!o) return json(res, 404, { error: 'Order not found' });
+    if (!o.nosoClear) return json(res, 400, { error: `${o.so} has not been taken off` });
+    const by = String(b.by || '').trim() || 'Rec admin';
+    (o.nosoClearLog = o.nosoClearLog || []).push({ action: 'back', by, when: nowStamp() });
+    delete o.nosoClear;
+    saveDb(); json(res, 200, { ok: true, so: o.so, stage: Pipeline.stageOf(o, undefined, db.customers) });
+  })) return;
+  /* Change customer: fix the name typed on the tablet for a drop-off on No SO yet ("Ch" for Chubb,
+     "Unknown — see photo"). A name that matches a monthly account lands on its card as needs
+     Confirm, never straight onto a bill. Old and new names are logged in custLog. */
+  if (post('/api/noso-customer', b => {
+    const o = db.orders.find(x => x.id === Number(b.orderId));
+    if (!o) return json(res, 404, { error: 'Order not found' });
+    if (Pipeline.stageOf(o, undefined, db.customers) !== 'noso') return json(res, 400, { error: `${o.so} is not on No SO yet` });
+    if (rollGuard(res, [o])) return;
+    const cust = String(b.cust || '').trim().replace(/\s+/g, ' ');
+    if (Pipeline.norm(cust).length < 2) return json(res, 400, { error: 'Enter the customer name' });
+    if (cust.length > 120) return json(res, 400, { error: 'Name is too long (120 characters at most)' });
+    if (cust === o.cust) return json(res, 400, { error: 'That is already the name on it' });
+    const by = String(b.by || '').trim() || 'Rec admin';
+    (o.custLog = o.custLog || []).push({ from: o.cust, to: cust, by, when: nowStamp() });
+    o.cust = cust;
+    if (o.custMatch === 'picked') { delete o.custCode; delete o.custMatch; }   // a list pick no longer stands for the new name
+    const m = Pipeline.rollMatch(o, db.customers);
+    saveDb(); json(res, 200, { ok: true, so: o.so, cust, monthly: m ? m.code : null, stage: Pipeline.stageOf(o, undefined, db.customers) });
   })) return;
   /* Finish: a part-counted member whose counted crates are all billed and no more are
      coming. It closes at what came in and leaves the roll-up with its last pack. */

@@ -28,7 +28,7 @@ function counterNames(o){return [...new Set(o.counts.map(c=>c.by))].join(', ');}
 function matchesFilter(o,f){if(!f)return true;return o.so.toLowerCase().includes(f)||o.cust.toLowerCase().includes(f);}
 /* A drop-off still on its DROP- placeholder — the office hasn't attached the real
    SO yet. Keyed off the reference, not o.source, so it clears the moment one is. */
-function noSo(o){return /^(DROP|MANUAL)-/.test(String(o.so||''))&&!o.noSoExpected;}
+function noSo(o){return /^(DROP|MANUAL)-/.test(String(o.so||''))&&!o.noSoExpected&&!o.nosoClear;}
 /* Every open, un-WTN'd drop-off for the same customer — one collection as far as
    the WTN, sales order and invoice are concerned. */
 function openDropSiblings(o){
@@ -250,7 +250,7 @@ function kvList(m){const k=Object.keys(m).sort(),t=k.reduce((a,x)=>a+m[x],0);ret
 
 /* ============ stages ============ */
 function buckets(){
-  const b={awaiting:[],noso:[],counted:[],wtn:[],processed:[],archive:[],monthly:[],rolled:[],removed:[]};
+  const b={awaiting:[],noso:[],counted:[],wtn:[],processed:[],archive:[],monthly:[],rolled:[],removed:[],cleared:[]};
   (STATE.orders||[]).forEach(o=>{(b[stageOf(o)]||b.counted).push(o);});
   const R=STATE.rollups||[];
   b.rollPack=R.filter(r=>P.rollupStage(r)==='pack');
@@ -413,16 +413,21 @@ const VIEWS={
  },
  noso(){
   const all=B.noso.slice().sort(byDate),l=all.filter(o=>matches(o,Q.noso));
+  /* House motion: cards slide up staggered the first time No SO is drawn in this page load; a card
+     whose customer was just changed flashes once. Background refreshes redraw without either. */
+  const anim=!NOSO_ANIM.shown,flash=NOSO_ANIM.flash;NOSO_ANIM.shown=true;NOSO_ANIM.flash=0;let i=0;
+  const motion=(html,o)=>html.replace('<article class="card ',`<article style="--i:${Math.min(i++,12)}" class="card ${anim?'card-in ':''}${flash===o.id?'card-flash ':''}`);
   return head('s-noso','No SO yet',`${all.filter(o=>o.needsReview).length} flagged for review · <b>${all.filter(o=>lastCountDate(o)===todayUK()).length} counted today</b> · oldest ${plural(oldest(all,o=>P.ageDays(o.date)),'day')}`,
-    'Type the real SO against each drop-off and press Link SO. If several rows are one delivery, tick them and Combine.',searchBox('noso','Search ref or customer'),[all.length,all.length===1?'drop-off needs an SO':'drop-offs need an SO'],'stage-noso')
+    'Type the real SO against each drop-off and press Link SO. If several rows are one delivery, tick them and Combine. Wrong name? Change customer. Should never be billed? Take off, with a reason.',searchBox('noso','Search ref or customer'),[all.length,all.length===1?'drop-off needs an SO':'drop-offs need an SO'],'stage-noso')
    +`<div class="bulk s-noso" id="nosoBar" hidden><span class="msg" id="nosoMsg"></span><button class="btn" onclick="consolidatePicked()">Combine into one</button><button class="btn quiet" onclick="clearPicks('noso')">Clear</button></div>`
    +grid(l,o=>{
      const sibs=monthlySiblings(o),tgt=sibs.find(x=>!P.isPlaceholder(x.so));
      const mm=sibs.length>1?`<button class="btn quiet sm" onclick="monthlyMerge(${o.id})" title="Monthly customer (config) — fold this month's collections onto one sales order">Consolidate ${esc(String(o.date||'').slice(0,7))} — ${sibs.length}${tgt?' onto '+esc(tgt.so):''}</button>`:'';
-     return card(o,'noso',`<div class="field"><label for="nosoSo${o.id}">Attach the real SO</label><input class="in" id="nosoSo${o.id}" placeholder="e.g. SO824039" value="${o.claimedRef?esc(o.claimedRef):''}" onkeydown="if(event.key==='Enter')attachSo(${o.id},'nosoSo${o.id}')"></div>`
-       +`${photoLinks(o)}${mm}<button class="lbtn" onclick="noSoExpected(${o.id})" title="This customer only ever drops off — take it off this queue and remember them">No SO expected</button>${detailsBtn(o)}<button class="btn primary" onclick="attachSo(${o.id},'nosoSo${o.id}')">Link SO</button>`,
-       {pick:'noso',age:agePill(P.ageDays(o.date))});
-   },empty('Every drop-off is matched to an SO','Counted drop-offs without an SO sit here until the real number is attached.'));
+     return motion(card(o,'noso',`<div class="field"><label for="nosoSo${o.id}">Attach the real SO</label><input class="in" id="nosoSo${o.id}" placeholder="e.g. SO824039" value="${o.claimedRef?esc(o.claimedRef):''}" onkeydown="if(event.key==='Enter')attachSo(${o.id},'nosoSo${o.id}')"></div>`
+       +`${photoLinks(o)}${mm}<button class="lbtn" onclick="noSoExpected(${o.id})" title="This customer only ever drops off — take it off this queue and remember them">No SO expected</button><button class="lbtn" onclick="custDialog(${o.id})" title="Fix the name typed on the tablet, e.g. Ch for Chubb">Change customer</button><button class="lbtn" onclick="clearDialog(${o.id})" title="Never to be billed — RMA return, came back by mistake, duplicate. A reason is required.">Take off</button>${detailsBtn(o)}<button class="btn primary" onclick="attachSo(${o.id},'nosoSo${o.id}')">Link SO</button>`,
+       {pick:'noso',age:agePill(P.ageDays(o.date))}),o);
+   },empty('Every drop-off is matched to an SO','Counted drop-offs without an SO sit here until the real number is attached.'))
+   +clearedTable(anim);
  },
  counted(){
   const all=B.counted.slice().sort(byDate),l=all.filter(o=>matches(o,Q.counted));
@@ -915,7 +920,86 @@ function downloadSelected(){
 
 /* ============ what's new ============ */
 /* Newest first. Add an entry here with every release the office will notice. */
+/* ============ No SO yet tidy (17/12/2026): Take off with a reason, Put back, Change customer ============ */
+const NOSO_ANIM={shown:false,flash:0,flashCleared:0};
+/* Taken off No SO yet, newest first: reason, who, when, and Put back. Rows slide up the first time drawn. */
+function clearedTable(anim){
+  const all=B.cleared.slice().sort((a,b)=>String(dmy(String(b.nosoClear.when).split(',')[0])||'').localeCompare(String(dmy(String(a.nosoClear.when).split(',')[0])||''))||b.id-a.id);
+  const l=all.filter(o=>matches(o,Q.noso)||(o.nosoClear.reason+' '+o.nosoClear.note).toLowerCase().includes(String(Q.noso||'').toLowerCase()));
+  if(!all.length)return '';
+  const fl=NOSO_ANIM.flashCleared;NOSO_ANIM.flashCleared=0;
+  const shown=SHOW_ALL?l:l.slice(0,PAGE);
+  return `<section class="cleared"><h2 class="sec-h">Taken off No SO yet <span class="meta">${plural(all.length,'drop-off')} · not billed · crates stay in the Defra export</span></h2>
+    ${l.length?`<div class="tablewrap"><table class="stack"><thead><tr><th>Drop-off</th><th>Customer</th><th>Crates · units</th><th>Reason</th><th>Taken off</th><th></th></tr></thead><tbody>${shown.map((o,i)=>`<tr class="${anim?'row-in':''} ${fl===o.id?'row-flash':''}" style="--i:${Math.min(i,12)}">
+      <td data-label="Drop-off"><div class="refcell"><span class="mono">${esc(o.so)}</span>${rmaBadge(o)}${o.claimedRef?`<span class="meta">Paperwork ${esc(o.claimedRef)}</span>`:''}</div></td><td data-label="Customer">${esc(o.cust)}</td>
+      <td data-label="Crates · units">${o.counted} · ${units(o)}</td>
+      <td data-label="Reason"><b>${esc(o.nosoClear.reason)}</b>${o.nosoClear.note?`<div class="meta">${esc(o.nosoClear.note)}</div>`:''}</td>
+      <td data-label="Taken off">${esc(o.nosoClear.by)}<div class="meta">${esc(o.nosoClear.when)}</div></td>
+      <td style="text-align:right"><div class="rowact">${photoLinks(o,true)}${detailsBtn(o)}<button class="btn quiet sm" onclick="unclearNoso(${o.id})">Put back</button></div></td></tr>`).join('')}</tbody></table></div>`
+      +(l.length>shown.length?`<p class="morebar"><button class="btn quiet" onclick="SHOW_ALL=true;render()">Show all ${N(l.length)}</button></p>`:'')
+    :`<p class="meta">None match the search.</p>`}</section>`;
+}
+function clearDialog(id){
+  const o=STATE.orders.find(x=>x.id===id);if(!o)return;
+  const pre=P.rmaRef(o)?P.CLEAR_REASONS[0]:'';
+  openDialog(`<h3 id="dTitle">Take ${esc(o.so)} off No SO yet</h3>
+    <p class="lead">${esc(o.cust)} · ${plural(o.counted,'crate')}, ${plural(units(o),'unit')}. It will not be billed. Nothing is deleted: it moves to <b>Taken off</b> at the bottom of this page, where Put back undoes it. The crates stay in the Defra export, because they were received.</p>
+    <fieldset class="reasons" style="border:0;padding:0;margin:8px 0 0"><legend style="font-weight:600;margin-bottom:6px">Reason</legend>
+    ${P.CLEAR_REASONS.map((r,i)=>`<label style="display:flex;gap:8px;align-items:center;font-weight:400;margin:4px 0"><input type="radio" name="clrWhy" value="${esc(r)}" ${r===pre?'checked':''}> ${esc(r)}</label>`).join('')}</fieldset>
+    <label for="clrNote">Note (required for Other)</label><textarea class="in" id="clrNote" rows="2" maxlength="300" style="font-family:var(--sans);width:100%;box-sizing:border-box;resize:vertical" placeholder="e.g. RMA number, which drop-off it duplicates, who confirmed it"></textarea>
+    <label for="bkBy">Your name</label><input class="in" id="bkBy" value="${esc(adminName())}" style="font-family:var(--sans)">
+    <p class="d-note" id="clrErr" aria-live="polite"></p>
+    <div class="d-actions"><button class="btn quiet" onclick="closeDialog()">Cancel</button><button class="btn" onclick="clearSave(${o.id})">Take off</button></div>`);
+}
+async function clearSave(id){
+  const r=document.querySelector('input[name=clrWhy]:checked'),note=document.getElementById('clrNote').value.trim(),by=document.getElementById('bkBy').value.trim();
+  const err=m=>{document.getElementById('clrErr').textContent=m;};
+  if(!r)return err('Pick a reason.');
+  if(r.value==='Other'&&note.length<3)return err('Say why in the note.');
+  if(!by)return err('Enter your name.');
+  try{localStorage.setItem('recAdmin',by);}catch(e){}
+  const j=await api('/api/noso-clear',{orderId:id,reason:r.value,note,by});if(j.error)return err(j.error);
+  closeDialog();NOSO_ANIM.flashCleared=id;toast(`${j.so} taken off No SO yet — not billed`);refresh();
+}
+async function unclearNoso(id){
+  const o=STATE.orders.find(x=>x.id===id);
+  if(!confirm(`Put ${o?o.so:'this drop-off'} back on No SO yet?`))return;
+  const j=await api('/api/noso-unclear',{orderId:id,by:adminName()});if(j.error){toast(j.error);return;}
+  NOSO_ANIM.flash=id;toast(`${j.so} put back — now on ${STAGE_NAME[j.stage]||j.stage}`);refresh();
+}
+function custDialog(id){
+  const o=STATE.orders.find(x=>x.id===id);if(!o)return;
+  const names=[...new Set((STATE.customers||[]).map(c=>c.name).concat(P.unlistedNames(STATE.orders,STATE.customers).slice(0,300).map(n=>n.name)))];
+  openDialog(`<h3 id="dTitle">Change customer on ${esc(o.so)}</h3>
+    <p class="lead">Typed on the tablet as <b>${esc(o.cust)}</b>${o.claimedRef?`, paperwork ${esc(o.claimedRef)}`:''}. Pick or type the right name. If it is a monthly account the drop-off goes to its card to Confirm, never straight onto a bill.</p>
+    <label for="ccName">Customer name</label><input class="in" id="ccName" list="ccNames" style="font-family:var(--sans)" placeholder="Start typing: accounts and names on orders are listed" oninput="custPreview(${o.id})" autocomplete="off">
+    <datalist id="ccNames">${names.map(n=>`<option value="${esc(n)}"></option>`).join('')}</datalist>
+    <p class="d-note" id="ccPrev" aria-live="polite"></p>
+    <label for="bkBy">Your name</label><input class="in" id="bkBy" value="${esc(adminName())}" style="font-family:var(--sans)">
+    <div class="d-actions"><button class="btn quiet" onclick="closeDialog()">Cancel</button><button class="btn" onclick="custSave(${o.id})">Change customer</button></div>`);
+}
+function custPreview(id){
+  const o=STATE.orders.find(x=>x.id===id),v=document.getElementById('ccName').value.trim(),out=document.getElementById('ccPrev');
+  if(!o||!out)return;if(!v){out.textContent='';return;}
+  const m=P.rollMatch(Object.assign({},o,{cust:v,custCode:null,custMatch:null}),STATE.customers),c=m&&P.findCustomer(STATE.customers,m.code);
+  out.textContent=c?`Goes to the ${c.name} (${c.code}) monthly card, waiting for Confirm.`:'Stays on No SO yet under the new name until the SO is linked.';
+}
+async function custSave(id){
+  const v=document.getElementById('ccName').value.trim(),by=document.getElementById('bkBy').value.trim(),out=document.getElementById('ccPrev');
+  if(!v){out.textContent='Enter the customer name.';return;}
+  if(!by){out.textContent='Enter your name.';return;}
+  try{localStorage.setItem('recAdmin',by);}catch(e){}
+  const j=await api('/api/noso-customer',{orderId:id,cust:v,by});if(j.error){out.textContent=j.error;return;}
+  closeDialog();NOSO_ANIM.flash=id;
+  const c=j.monthly&&P.findCustomer(STATE.customers,j.monthly);
+  toast(c?`${j.so} is now ${j.cust} — on the ${c.name} card to Confirm`:`${j.so} is now ${j.cust}`);refresh();
+}
 const WHATS_NEW=[
+  {id:'2026-12-17-noso-tidy',date:'17 December 2026',title:'Tidy No SO yet: Take off with a reason, Change customer',points:[
+    'Take off: for a drop-off that should never be billed (an RMA return, something that came back by mistake, a duplicate, or one you can\'t trace). Pick a reason; Other needs a note. Nothing is deleted.',
+    'Taken-off drop-offs are listed at the bottom of No SO yet with the reason, who and when. Put back undoes it.',
+    'They are not billed, and the tablet can\'t count onto them. Their crates stay in the Defra export, because they were received.',
+    'Change customer: fix the name typed on the tablet (for example "Ch" for Chubb). If it is a monthly account the drop-off goes to its card to Confirm.']},
   {id:'2026-12-03-add-customer',date:'3 December 2026',title:'Add any customer to monthly accounts',points:[
     'Customers now has an Add customer button (admin key). Pick the name as it comes in from NetSuite, add the account code and any other names the rec team types.',
     'A new customer starts per order. Leave the tick on to see what would move, then confirm the switch to monthly rolling, the same as Chubb.',
@@ -965,7 +1049,7 @@ document.addEventListener('keydown',e=>{
   /* "/" jumps to the search box on a stage. */
   if(e.key==='/'&&!open&&!/INPUT|TEXTAREA|SELECT/.test((document.activeElement||{}).tagName||'')){const s=document.querySelector('.search');if(s){e.preventDefault();s.focus();}}
 });
-const STAGE_NAME={awaiting:'Awaiting count',noso:'No SO yet',counted:'Counted',wtn:'WTN sent',processed:'Processed on NetSuite',archive:'Archive',monthly:'Monthly roll-up',rolled:'On a season WTN'};
+const STAGE_NAME={awaiting:'Awaiting count',noso:'No SO yet',counted:'Counted',wtn:'WTN sent',processed:'Processed on NetSuite',archive:'Archive',monthly:'Monthly roll-up',rolled:'On a season WTN',cleared:'Taken off No SO yet',removed:'Removed from a roll-up'};
 function openDetails(id){
   const o=STATE.orders.find(x=>x.id===id);if(!o)return;
   openDialog(`<h3 id="dTitle">${esc(o.so)} — ${esc(o.cust)}</h3>

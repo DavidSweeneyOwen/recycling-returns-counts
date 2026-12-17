@@ -48,7 +48,7 @@ function counterNames(o){return [...new Set(o.counts.map(c=>c.by))].join(', ');}
 function matchesFilter(o,f){if(!f)return true;return o.so.toLowerCase().includes(f)||o.cust.toLowerCase().includes(f);}
 /* A drop-off still on its DROP- placeholder — the office hasn't attached the real
    SO yet. Keyed off the reference, not o.source, so it clears the moment one is. */
-function noSo(o){return /^(DROP|MANUAL)-/.test(String(o.so||''))&&!o.noSoExpected;}
+function noSo(o){return /^(DROP|MANUAL)-/.test(String(o.so||''))&&!o.noSoExpected&&!o.nosoClear;}
 /* Every open, un-WTN'd drop-off for the same customer — one collection as far as
    the WTN, sales order and invoice are concerned. */
 function openDropSiblings(o){

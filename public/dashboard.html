@@ -317,6 +317,10 @@ table.rep th.n{font-family:var(--sans)}
 @keyframes newsUp{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 tr.row-in{animation:newsUp .32s var(--ease) both;animation-delay:calc(var(--i,0)*35ms)}
 tr.row-flash>td{animation:rowFlash 1.6s var(--ease) both}
+.card.card-in{animation:newsUp .32s var(--ease) both;animation-delay:calc(var(--i,0)*35ms)}
+.card.card-flash{animation:cardFlash 1.6s var(--ease) both}
+@keyframes cardFlash{0%,30%{background:var(--red-soft);border-color:var(--red)}100%{}}
+.cleared{margin-top:32px}.cleared .refcell{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0}.cleared .refcell .badge{white-space:normal}.cleared .sec-h{font-size:15px;font-weight:600;margin:0 0 10px;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
 @keyframes rowFlash{0%,30%{background:var(--red-soft)}100%{background:transparent}}
 .dialog h3{font-family:var(--display);font-size:22px;font-weight:800;letter-spacing:-.01em}
 .dialog .lead{color:var(--ink-2);margin-top:6px;text-align:left;line-height:1.45}

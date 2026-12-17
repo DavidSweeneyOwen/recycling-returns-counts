@@ -448,6 +448,46 @@ async function e2e() {
     t('revert allowed once nothing part-billed is open', (await req(port4, 'POST', '/api/customer-billing', { code: 'CNI0222', billing: 'per-order', by: 'T' }, K)).json.ok);
   } finally { s4.child.kill(); fs.rmSync(s4.dir, { recursive: true, force: true }); }
 
+  /* ---- 17/12/2026: No SO yet tidy — Take off with a reason, Put back, Change customer ---- */
+  {
+    const portN = port + 20;
+    const chubbN = { code: 'CNI0222', name: 'Chubb Fire and Security Ltd', aliases: ['chubb'], billing: 'monthly', history: [], note: '' };
+    const cw = q => [{ crateFrom: 1, crateTo: 1, by: 'T', when: '03/12/2026, 13:01', lines: [{ p: 'Water 6L', q }] }];
+    const nd = (id, cust, extra) => Object.assign({ id, so: 'DROP-2026-19' + id, cust, date: iso(3), by: 'T', crates: 1, counts: cw(5), status: 'done',
+      wtn: 'WTN-2026-19' + id, finalSo: null, source: 'dropoff', dropOff: true }, extra || {});
+    const sN = await boot(portN, 'kN', { seq: 50, wtnSeq: { 2026: 200 }, lastSync: null, customers: [chubbN], rollups: [], orders: [
+      nd(1, 'Ch'), nd(2, 'Unknown — see photo', { claimedRef: 'Rma16870' }), nd(3, 'No so number'), nd(4, 'Kiowa Limited'), nd(5, 'Ch') ] });
+    try {
+      const st = async () => (await req(portN, 'GET', '/api/state')).json;
+      const stage = async id => { const s = await st(); return P.stageOf(s.orders.find(x => x.id === id), undefined, s.customers); };
+      t('noso tidy: seeded drop-offs start on No SO yet', (await stage(1)) === 'noso' && (await stage(2)) === 'noso');
+      t('take off: refused without a reason', (await req(portN, 'POST', '/api/noso-clear', { orderId: 2, by: 'S' })).status === 400);
+      t('take off: refused for a made-up reason', (await req(portN, 'POST', '/api/noso-clear', { orderId: 2, reason: 'because', by: 'S' })).status === 400);
+      t('take off: Other needs a note', (await req(portN, 'POST', '/api/noso-clear', { orderId: 3, reason: 'Other', note: '', by: 'S' })).status === 400);
+      t('take off: RMA return comes off, logged with reason, who and when', (await req(portN, 'POST', '/api/noso-clear', { orderId: 2, reason: P.CLEAR_REASONS[0], note: 'RMA16870', by: 'S' })).json.ok
+        && (await stage(2)) === 'cleared' && (await st()).orders.find(x => x.id === 2).nosoClear.by === 'S' && (await st()).orders.find(x => x.id === 2).nosoClearLog.length === 1);
+      t('take off: Other with a note works', (await req(portN, 'POST', '/api/noso-clear', { orderId: 3, reason: 'Other', note: 'Sample crate from a trade show', by: 'S' })).json.ok);
+      t('take off: refused a second time (no longer on No SO yet)', (await req(portN, 'POST', '/api/noso-clear', { orderId: 2, reason: P.CLEAR_REASONS[1], by: 'S' })).status === 400);
+      t('taken off: Link SO, mark, merge and No SO expected are refused (409)', (await req(portN, 'POST', '/api/set-so', { orderId: 2, so: 'SO870001' })).status === 409
+        && (await req(portN, 'POST', '/api/mark', { orderId: 2, field: 'wtnSent' })).status === 409
+        && (await req(portN, 'POST', '/api/no-so-expected', { orderId: 2 })).status === 409);
+      t('taken off: Change customer refused', (await req(portN, 'POST', '/api/noso-customer', { orderId: 2, cust: 'Chubb', by: 'S' })).status === 400);
+      const s1 = await st();
+      t('taken off: crates stay in the Defra export, off every roll-up and unbilled list', P.defraOrders(s1.orders, s1.rollups, s1.customers).some(o => o.id === 2)
+        && !P.rollMatch(Object.assign({}, s1.orders.find(x => x.id === 2), { cust: 'Chubb' }), s1.customers));
+      t('put back: returns to No SO yet, logged', (await req(portN, 'POST', '/api/noso-unclear', { orderId: 2, by: 'D' })).json.ok && (await stage(2)) === 'noso'
+        && (await st()).orders.find(x => x.id === 2).nosoClearLog[1].action === 'back');
+      t('put back: refused when never taken off', (await req(portN, 'POST', '/api/noso-unclear', { orderId: 4, by: 'D' })).status === 400);
+      const cc = (await req(portN, 'POST', '/api/noso-customer', { orderId: 1, cust: 'Chubb Fire and Security Ltd', by: 'S' })).json;
+      t('change customer: "Ch" to Chubb goes to the Chubb card as needs Confirm (not trusted)', cc.ok && cc.monthly === 'CNI0222' && (await stage(1)) === 'monthly'
+        && P.rollState((await st()).orders.find(x => x.id === 1), (await st()).customers) === 'pending');
+      t('change customer: old and new name logged', (await st()).orders.find(x => x.id === 1).custLog[0].from === 'Ch');
+      t('change customer: refused once it has left No SO yet', (await req(portN, 'POST', '/api/noso-customer', { orderId: 1, cust: 'Kiowa Limited', by: 'S' })).status === 400);
+      t('change customer: to a per-order name stays on No SO yet', (await req(portN, 'POST', '/api/noso-customer', { orderId: 5, cust: 'Kiowa Limited', by: 'S' })).json.ok && (await stage(5)) === 'noso');
+      t('change customer: blank name refused', (await req(portN, 'POST', '/api/noso-customer', { orderId: 4, cust: ' ', by: 'S' })).status === 400);
+    } finally { sN.child.kill(); fs.rmSync(sN.dir, { recursive: true, force: true }); }
+  }
+
   /* ---- 30/11/2026: a removed drop-off that had crates counted onto it goes back on its roll-up ---- */
   {
     const portR = port + 10;

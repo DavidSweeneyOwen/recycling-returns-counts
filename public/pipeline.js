@@ -130,8 +130,13 @@
     }
     return null;
   }
+  /* Taken off No SO yet by the office with a reason (RMA return, came back by mistake, duplicate…).
+     Not billed anywhere and frozen until Put back, but the crates were physically received, so
+     they stay in the Defra receipt-of-waste export. Logged on the order, never deleted. */
+  function isCleared(o) { return !!(o && o.nosoClear); }
+  const CLEAR_REASONS = ['RMA return — not a rec count', 'Came back by mistake — not ours to scrap', 'Duplicate of another drop-off', 'Can\'t trace the customer', 'Other'];
   function rollMatch(o, customers, now) {
-    if (!o || o.rollVoidAt || o.rollupId || o.invoicedAt || o.wtnSentAt) return null;
+    if (!o || o.rollVoidAt || o.nosoClear || o.rollupId || o.invoicedAt || o.wtnSentAt) return null;
     if (isAged(o, now) && !hasBilled(o)) return null;   // part-billed: stays until Finish, never drops into Archive
     /* Per-order billing is whole-order (one Invoiced tick), so it can never bill just the crates
        left on a part-billed order. Such an order therefore stays on the roll-up of the account that
@@ -159,6 +164,7 @@
   }
   function stageOf(o, now, customers) {
     if (o.rollVoidAt) return 'removed';            // empty drop-off taken off a roll-up (kept, audited)
+    if (o.nosoClear) return 'cleared';             // taken off No SO yet with a reason (kept, audited, not billed)
     if (extDone(o)) return 'processed';            // already billed outside the roll-up
     if (rollState(o, customers, now)) return 'monthly';
     if (o.rollupId) return 'rolled';
@@ -312,7 +318,7 @@
       const raw = String(o.cust || '').trim(), k = companyNorm(raw);
       if (!k || k === 'unknown' || taken.has(k)) return;
       const g = by.get(k) || { name: raw, orders: 0, open: 0, last: '', names: {} };
-      g.orders++; if (!o.rollVoidAt && !o.invoicedAt && !o.wtnSentAt && !o.rollupId) g.open++;
+      g.orders++; if (!o.rollVoidAt && !o.nosoClear && !o.invoicedAt && !o.wtnSentAt && !o.rollupId) g.open++;
       if (String(o.date || '') > g.last) g.last = String(o.date || '');
       g.names[raw] = (g.names[raw] || 0) + 1;
       by.set(k, g);
@@ -348,7 +354,7 @@
      most likely really sent; one marked after it most likely went per order by mistake. */
   function monthlySince(c) { const h = ((c && c.history) || []).find(x => x.to === 'monthly'); return h ? ukIso(h.when) : ''; }
   function sentOffRoll(orders, customers, code, now) {
-    return (orders || []).filter(o => o && o.wtnSentAt && o.status === 'done' && !o.invoicedAt && !o.rollupId && !o.rollVoidAt && !hasBilled(o)
+    return (orders || []).filter(o => o && o.wtnSentAt && o.status === 'done' && !o.invoicedAt && !o.rollupId && !o.rollVoidAt && !o.nosoClear && !hasBilled(o)
       && (rollMatch(Object.assign({}, o, { wtnSentAt: null }), customers, now) || {}).code === code);
   }
 
@@ -360,7 +366,7 @@
     return same ? { ok: true } : { ok: false, status: 403, error: 'Admin key not accepted' };
   }
 
-  return { AGED_DAYS, STAGES, isPlaceholder, noSo, ageDays, isAged, norm, findCustomer, matchTyped, suggest,
+  return { AGED_DAYS, STAGES, isCleared, CLEAR_REASONS, isPlaceholder, noSo, ageDays, isAged, norm, findCustomer, matchTyped, suggest,
     classifyDropoff, seedCustomers, addAliases, companyNorm, rollMatch, rollState, stageOf, rollupStage, openRollup,
     movesOnToggle, aliasProblem, aliasMoves, cleanCode, customerProblem, unlistedNames, customerRemovable, sentOffRoll, ukIso, quarterOf, monthlySince, countedCrates, orderUnits, entryPack, unbilled, billedOn, hasBilled, isExt, extDone, lastExtBill, partBilled, crateBilled, entriesCrates, entriesUnits, defraOrders, adminCheck, rmaRef };
 });
