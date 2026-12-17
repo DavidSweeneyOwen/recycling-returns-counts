@@ -1077,6 +1077,7 @@ const server = http.createServer((req, res) => {
         const o = db.orders.find(x => x.id === Number(orderId));
         if (!o) return json(res, 404, { error: 'Order not found' });
         if (field !== 'credit' && rollGuard(res, [o])) return;
+        if (o.nosoClear && value) return json(res, 409, { error: `${o.so} was taken off No SO yet — Put it back first` });
         if (o.status !== 'done') return json(res, 400, { error: 'Order not counted yet' });
         const stamp = value ? nowStamp().split(',')[0] : null;
         if (field === 'wtnSent') o.wtnSentAt = stamp;
@@ -1652,10 +1653,20 @@ const server = http.createServer((req, res) => {
     if (Pipeline.norm(cust).length < 2) return json(res, 400, { error: 'Enter the customer name' });
     if (cust.length > 120) return json(res, 400, { error: 'Name is too long (120 characters at most)' });
     if (cust === o.cust) return json(res, 400, { error: 'That is already the name on it' });
+    /* The new name may put it on a monthly account, which splits its Defra receipt row per count day.
+       Refused when that would change a row for waste received in an earlier quarter (return may be
+       filed) — the same rule as moving a not-sent WTN onto a roll-up. */
+    const after = Object.assign({}, o, { cust, custLog: (o.custLog || []).concat({}), custCode: o.custMatch === 'picked' ? null : o.custCode,
+      custMatch: o.custMatch === 'picked' ? null : o.custMatch, rollConfirmedAt: null, rollConfirmCode: null });
+    const qNow = Pipeline.quarterOf(Pipeline.ukIso(day()));
+    const rows = x => JSON.stringify(Pipeline.defraOrders([x], db.rollups, db.customers).map(r => [r.wtn, r.defraDay || null, r.crates, (r.counts || []).length]));
+    if ((o.counts || []).some(c => Pipeline.quarterOf(Pipeline.ukIso(c.when)) !== qNow) && rows(o) !== rows(after))
+      return json(res, 400, { error: `${o.so} was counted over several days, some in an earlier quarter — moving it to a monthly account would change a Defra return that may be filed. Link the SO or take it off instead.` });
     const by = String(b.by || '').trim() || 'Rec admin';
     (o.custLog = o.custLog || []).push({ from: o.cust, to: cust, by, when: nowStamp() });
     o.cust = cust;
     if (o.custMatch === 'picked') { delete o.custCode; delete o.custMatch; }   // a list pick no longer stands for the new name
+    delete o.rollConfirmedAt; delete o.rollConfirmCode;                         // an old Confirm does not carry to a new name
     const m = Pipeline.rollMatch(o, db.customers);
     saveDb(); json(res, 200, { ok: true, so: o.so, cust, monthly: m ? m.code : null, stage: Pipeline.stageOf(o, undefined, db.customers) });
   })) return;

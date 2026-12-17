@@ -1139,7 +1139,7 @@ function buildRecords(){
         amended:now-counted,          // net correction (negative = counted down)
         qty:now,                      // current position = counted + amended
         billed:Math.min(now,billMap[p]||0),   // crates billed: invoiced, Already billed, or on a processed pack
-        unbilled:now-Math.min(now,billMap[p]||0),
+        unbilled:o.nosoClear?0:now-Math.min(now,billMap[p]||0),   // taken off No SO yet: never to be billed
         status:o.status,complete,invoiced:now>0&&(billMap[p]||0)>=now,
         wasAmended:now!==counted||amends.length>0,
         dropOff:!!o.dropOff});

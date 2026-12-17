@@ -143,7 +143,7 @@
        billed it (rollCode) until it is finished — whatever that account's billing is now — so every
        later crate is billed exactly once, on the next roll-up. */
     if (o.rollCode && partBilled(o)) { const c = findCustomer(customers, o.rollCode); if (c) return { code: c.code, trust: 'trusted', sticky: true }; }
-    const rej = rejectedCode(o), typed = !!o.dropOff || o.source === 'unmatched' || o.source === 'moved';
+    const rej = rejectedCode(o), typed = !!o.dropOff || o.source === 'unmatched' || o.source === 'moved' || !!(o.custLog && o.custLog.length);   // a name changed by hand always needs Confirm
     const cn = companyNorm(o.cust), n = norm(o.cust);
     for (const c of customers || []) {
       if (c.billing !== 'monthly' || !c.code || rej === c.code) continue;

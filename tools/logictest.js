@@ -456,7 +456,10 @@ async function e2e() {
     const nd = (id, cust, extra) => Object.assign({ id, so: 'DROP-2026-19' + id, cust, date: iso(3), by: 'T', crates: 1, counts: cw(5), status: 'done',
       wtn: 'WTN-2026-19' + id, finalSo: null, source: 'dropoff', dropOff: true }, extra || {});
     const sN = await boot(portN, 'kN', { seq: 50, wtnSeq: { 2026: 200 }, lastSync: null, customers: [chubbN], rollups: [], orders: [
-      nd(1, 'Ch'), nd(2, 'Unknown — see photo', { claimedRef: 'Rma16870' }), nd(3, 'No so number'), nd(4, 'Kiowa Limited'), nd(5, 'Ch') ] });
+      nd(1, 'Ch'), nd(2, 'Unknown — see photo', { claimedRef: 'Rma16870' }), nd(3, 'No so number'), nd(4, 'Kiowa Limited'), nd(5, 'Ch'),
+      nd(6, 'Ch', { rollConfirmedAt: '01/12/2026', rollConfirmCode: 'CNI0222' }),
+      nd(7, 'Chub', { so: 'MANUAL-77', dropOff: false, source: 'manual' }),
+      nd(8, 'Ch', { counts: [{ crateFrom: 1, crateTo: 1, by: 'T', when: '29/09/2026, 10:00', lines: [{ p: 'Water 6L', q: 2 }] }, { crateFrom: 2, crateTo: 2, by: 'T', when: '03/12/2026, 10:00', lines: [{ p: 'Water 6L', q: 3 }] }], crates: 2 }) ] });
     try {
       const st = async () => (await req(portN, 'GET', '/api/state')).json;
       const stage = async id => { const s = await st(); return P.stageOf(s.orders.find(x => x.id === id), undefined, s.customers); };
@@ -484,6 +487,14 @@ async function e2e() {
       t('change customer: old and new name logged', (await st()).orders.find(x => x.id === 1).custLog[0].from === 'Ch');
       t('change customer: refused once it has left No SO yet', (await req(portN, 'POST', '/api/noso-customer', { orderId: 1, cust: 'Kiowa Limited', by: 'S' })).status === 400);
       t('change customer: to a per-order name stays on No SO yet', (await req(portN, 'POST', '/api/noso-customer', { orderId: 5, cust: 'Kiowa Limited', by: 'S' })).json.ok && (await stage(5)) === 'noso');
+      await req(portN, 'POST', '/api/noso-clear', { orderId: 4, reason: P.CLEAR_REASONS[2], by: 'S' });
+      t('taken off: CO2 credit tick refused', (await req(portN, 'POST', '/api/mark', { orderId: 4, field: 'credit', value: true })).status === 409);
+      await req(portN, 'POST', '/api/noso-unclear', { orderId: 4, by: 'S' });
+      t('change customer: an old Confirm does not carry over', (await req(portN, 'POST', '/api/noso-customer', { orderId: 6, cust: 'Chubb Fire and Security Ltd', by: 'S' })).json.ok
+        && P.rollState((await st()).orders.find(x => x.id === 6), (await st()).customers) === 'pending');
+      t('change customer: a MANUAL- order renamed to the exact account name still needs Confirm', (await req(portN, 'POST', '/api/noso-customer', { orderId: 7, cust: 'Chubb Fire and Security Ltd', by: 'S' })).json.ok
+        && P.rollState((await st()).orders.find(x => x.id === 7), (await st()).customers) === 'pending');
+      t('change customer: refused when it would change an earlier-quarter Defra row', (await req(portN, 'POST', '/api/noso-customer', { orderId: 8, cust: 'Chubb', by: 'S' })).status === 400);
       t('change customer: blank name refused', (await req(portN, 'POST', '/api/noso-customer', { orderId: 4, cust: ' ', by: 'S' })).status === 400);
     } finally { sN.child.kill(); fs.rmSync(sN.dir, { recursive: true, force: true }); }
   }
