@@ -934,7 +934,7 @@ function clearedTable(anim,qk){
   const shown=SHOW_ALL?l:l.slice(0,PAGE);
   return `<section class="cleared"><h2 class="sec-h">Taken off — not billed <span class="meta">${plural(all.length,'drop-off')} · not billed · crates stay in the Defra export</span></h2>
     ${l.length?`<div class="tablewrap"><table class="stack"><thead><tr><th>Drop-off</th><th>Customer</th><th>Crates · units</th><th>Reason</th><th>Taken off</th><th></th></tr></thead><tbody>${shown.map((o,i)=>`<tr class="${anim?'row-in':''} ${fl===o.id?'row-flash':''}" style="--i:${Math.min(i,12)}">
-      <td data-label="Drop-off"><div class="refcell"><span class="mono">${esc(o.so)}</span>${rmaBadge(o)}${o.claimedRef?`<span class="meta">Paperwork ${esc(o.claimedRef)}</span>`:''}</div></td><td data-label="Customer">${esc(o.cust)}</td>
+      <td data-label="Drop-off"><div class="refcell"><span class="mono">${esc(o.so)}</span>${rmaBadge(o)}${o.claimedRef?`<span class="meta">Paperwork ${esc(o.claimedRef)}</span>`:''}${o.creditAt?`<span class="badge rma" title="CO2 credit was ticked as issued before this was taken off — reverse it in NetSuite if it should not stand">CO2 credit issued ${esc(o.creditAt)}</span>`:''}</div></td><td data-label="Customer">${esc(o.cust)}</td>
       <td data-label="Crates · units">${o.counted} · ${units(o)}</td>
       <td data-label="Reason"><b>${esc(o.nosoClear.reason)}</b>${o.nosoClear.note?`<div class="meta">${esc(o.nosoClear.note)}</div>`:''}</td>
       <td data-label="Taken off">${esc(o.nosoClear.by)}<div class="meta">${esc(o.nosoClear.when)}</div></td>
@@ -947,6 +947,7 @@ function clearDialog(id){
   const pre=P.rmaRef(o)?P.CLEAR_REASONS[0]:'';
   openDialog(`<h3 id="dTitle">Take ${esc(o.so)} off</h3>
     <p class="lead">${esc(o.cust)} · ${plural(o.counted,'crate')}, ${plural(units(o),'unit')}. It will not be billed. Nothing is deleted: it moves to <b>Taken off</b> at the bottom of No SO yet and Counted, where Put back undoes it. The crates stay in the Defra export, because they were received.</p>
+    ${o.creditAt?`<p class="d-note" style="color:var(--red-ink);font-weight:600">CO2 credit already issued ${esc(o.creditAt)}. Taking this off does not undo it: reverse the credit in NetSuite if it should not stand.</p>`:''}
     <fieldset class="reasons" style="border:0;padding:0;margin:8px 0 0"><legend style="font-weight:600;margin-bottom:6px">Reason</legend>
     ${P.CLEAR_REASONS.map((r,i)=>`<label style="display:flex;gap:8px;align-items:center;font-weight:400;margin:4px 0"><input type="radio" name="clrWhy" value="${esc(r)}" ${r===pre?'checked':''}> ${esc(r)}</label>`).join('')}</fieldset>
     <label for="clrNote">Note (required for Other)</label><textarea class="in" id="clrNote" rows="2" maxlength="300" style="font-family:var(--sans);width:100%;box-sizing:border-box;resize:vertical" placeholder="e.g. RMA number, which drop-off it duplicates, who confirmed it"></textarea>

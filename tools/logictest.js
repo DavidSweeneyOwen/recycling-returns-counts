@@ -502,6 +502,8 @@ async function e2e() {
         && (await req(portN, 'POST', '/api/noso-clear', { orderId: 9, reason: P.CLEAR_REASONS[0], by: 'S' })).json.ok && (await stage(9)) === 'cleared'
         && (await st()).orders.find(x => x.id === 9).nosoClear.from === 'counted');
       t('take off on Counted: put back returns it to Counted', (await req(portN, 'POST', '/api/noso-unclear', { orderId: 9, by: 'S' })).json.ok && (await stage(9)) === 'counted');
+      t('take off on Counted: not offered on a part-billed order', !P.canTakeOff({ id: 1, so: 'DROP-2026-0001', status: 'done', dropOff: true, counts: [{ crateFrom: 1, crateTo: 1, packId: 'ext:1', lines: [] }, { crateFrom: 2, crateTo: 2, lines: [] }], crates: 2 }, []));
+      t('take off on Counted: a drop-off that now has a real SO is not offered', !P.canTakeOff({ id: 1, so: 'SO870001C', dropRef: 'DROP-2026-0001', status: 'done', dropOff: true, counts: [], crates: 1 }, []));
       t('take off on Counted: a NetSuite SO is refused', (await stage(10)) === 'counted' && (await req(portN, 'POST', '/api/noso-clear', { orderId: 10, reason: P.CLEAR_REASONS[0], by: 'S' })).status === 400);
       t('take off: refused once the WTN is marked sent', (await stage(11)) === 'wtn' && (await req(portN, 'POST', '/api/noso-clear', { orderId: 11, reason: P.CLEAR_REASONS[0], by: 'S' })).status === 400);
       t('change customer: blank name refused', (await req(portN, 'POST', '/api/noso-customer', { orderId: 4, cust: ' ', by: 'S' })).status === 400);

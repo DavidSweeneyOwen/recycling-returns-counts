@@ -138,7 +138,8 @@
      NetSuite). Nothing once a WTN is marked sent or it is billed. */
   function canTakeOff(o, customers, now) {
     const st = stageOf(o, now, customers);
-    return st === 'noso' || (st === 'counted' && (!!o.dropOff || isPlaceholder(o.so)));
+    if (hasBilled(o)) return false;
+    return st === 'noso' || (st === 'counted' && isPlaceholder(o.so));   // a drop-off given a real SO is a NetSuite order now
   }
   const CLEAR_REASONS = ['RMA return — not a rec count', 'Came back by mistake — not ours to scrap', 'Duplicate of another drop-off', 'Can\'t trace the customer', 'Other'];
   function rollMatch(o, customers, now) {
